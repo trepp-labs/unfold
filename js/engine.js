@@ -81,9 +81,9 @@ ${material.trim().slice(0, 12000)}`;
   const demoAudio = new Audio();
   let finishDemoAudio, demoAudioStarted;
   const recordedVoice = {
-    speak(_text, {rate, beat}) {
+    speak(_text, {rate, beat, src}) {
       this.stop();
-      demoAudio.src = `audio/${cur}-${beat}.mp3`;
+      demoAudio.src = src || `audio/${cur}-${beat}.mp3`;
       demoAudio.playbackRate = rate;
       return new Promise(resolve => {
         const finish = spoken => {
@@ -115,7 +115,57 @@ ${material.trim().slice(0, 12000)}`;
   function savePlayback() {
     try { localStorage.setItem("unfold.v2.playback", JSON.stringify({voiceOn, speed})); } catch {}
   }
-  const voiceBackend = (beat = idx) => cur < U.demos.length && beat !== null ? recordedVoice : tts;
+  let synthesisRequest;
+  const desktopVoice = {
+    async speak(text, {rate}) {
+      this.stop();
+      const request = new AbortController();
+      synthesisRequest = request;
+      let url;
+      try {
+        const reply = await fetch("/api/unfold-voice", {method: "POST",
+          headers: {"Content-Type": "application/json"}, body: JSON.stringify({text}), signal: request.signal});
+        if (!reply.ok) throw new Error("Kokoro narration is unavailable.");
+        const audio = await reply.blob();
+        if (request.signal.aborted) return false;
+        url = URL.createObjectURL(audio);
+        return await recordedVoice.speak(text, {rate, src: url});
+      } finally {
+        if (url) URL.revokeObjectURL(url);
+        if (synthesisRequest === request) synthesisRequest = null;
+      }
+    },
+    stop() {
+      synthesisRequest?.abort();
+      synthesisRequest = null;
+      recordedVoice.stop();
+    }
+  };
+  let cancelUtterance;
+  const browserVoice = window.speechSynthesis && window.SpeechSynthesisUtterance ? {
+    speak(text, {rate}) {
+      this.stop();
+      return new Promise(resolve => {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = rate;
+        utterance.lang = document.documentElement.lang;
+        const finish = value => {
+          utterance.onend = utterance.onerror = null;
+          cancelUtterance = null;
+          resolve(value);
+        };
+        cancelUtterance = () => finish(false);
+        utterance.onend = () => finish(true);
+        utterance.onerror = () => finish(false);
+        window.speechSynthesis.speak(utterance);
+      });
+    },
+    stop() {
+      if (cancelUtterance) { cancelUtterance(); window.speechSynthesis.cancel(); }
+    }
+  } : null;
+  const voiceBackend = (beat = idx) => cur < U.demos.length && beat !== null ? recordedVoice :
+    tts || (desktopAnswers ? desktopVoice : browserVoice);
   let onBoard = new Map();   // id -> {el, block}
   const editor = U.createEditor ? U.createEditor($("ufEditor")) : null;
 
@@ -299,20 +349,23 @@ ${material.trim().slice(0, 12000)}`;
     })();
   }
   function quiet() {
-    recordedVoice.stop();
+    desktopVoice.stop();
+    browserVoice?.stop();
     if (tts) try { tts.stop(); } catch (e) {}
   }
   function updateVoiceButton() {
-    voiceButton.hidden = !voiceBackend();
+    voiceButton.hidden = false;
+    voiceButton.disabled = !voiceBackend();
     voiceButton.setAttribute("aria-pressed", String(voiceOn));
-    voiceButton.textContent = voiceOn ? "Voice on" : "Voice off";
+    voiceButton.textContent = voiceButton.disabled ? "Voice unavailable" : voiceOn ? "Voice on" : "Voice off";
   }
   function speak(text, beat = idx) {
     const backend = voiceBackend(beat);
     if (!voiceOn || !backend) return null;
     const rate = clamp(speed, 0.7, 1.5);
     if (backend === recordedVoice) return backend.speak(text, {rate, beat});
-    return backend.speak(text, {rate}).then(() => true, error => {
+    return backend.speak(text, {rate}).then(result => result !== false, error => {
+      if (backend === desktopVoice && error?.name !== "AbortError") $("ufHint").textContent = "Kokoro narration is unavailable.";
       if (error?.code === "not_granted" && tts === backend) {
         tts = null;
         updateVoiceButton();
@@ -556,6 +609,7 @@ ${material.trim().slice(0, 12000)}`;
       const response = await fetch("/api/unfold-ask");
       desktopAnswers = response.ok && (await response.json()).available === true;
       if (desktopAnswers) {
+        updateVoiceButton();
         askButton.hidden = false;
         showReply();
         ui();
