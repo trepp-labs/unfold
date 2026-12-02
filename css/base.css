@@ -375,6 +375,7 @@ body{
 .uf-about a,.uf-app-access a{color:var(--accent)}
 .uf-app-access a{display:inline-grid;gap:8px;margin-top:10px}
 .uf-app-access img{display:block;border-radius:7px;background:white}
+.uf-lesson-qr img{width:min(100%,300px);height:auto;margin-top:10px;image-rendering:pixelated}
 
 @media print{
   :root{color-scheme:light}

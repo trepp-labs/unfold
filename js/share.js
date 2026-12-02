@@ -5,6 +5,25 @@
   const fragmentPrefix = "#unfold-v1=";
   const linkLimit = 12000;
   const scriptLimit = 128 * 1024;
+  // Version 40, byte mode, low error correction.
+  const qrLinkLimit = 2953;
+  let qrEncoder;
+
+  function getQrEncoder() {
+    if (!qrEncoder) {
+      qrEncoder = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = new URL("vendor/qrcode/qrcode.js", document.baseURI).href;
+        script.onload = () => resolve(window.qrcode);
+        script.onerror = reject;
+        document.head.appendChild(script);
+      }).catch(error => {
+        qrEncoder = null;
+        throw error;
+      });
+    }
+    return qrEncoder;
+  }
 
   async function shareCustom(lesson) {
     const {title, kind, beats} = lesson;
@@ -81,7 +100,30 @@
     const dialog = byId("ufShareDialog"), status = byId("ufShareStatus");
     const printArea = byId("ufPrintLesson"), copyLink = byId("ufCopyLink");
     const note = byId("ufShareNote"), manualLink = byId("ufManualLink");
+    const qrPanel = byId("ufLessonQr"), qrImage = byId("ufLessonQrImage");
+    const qrDownload = byId("ufLessonQrDownload"), qrStatus = byId("ufLessonQrStatus");
     let preparedLink = "", opening = 0;
+    qrPanel.ontoggle = async () => {
+      if (!dialog.open || !qrPanel.open || !preparedLink || !qrImage.hidden) return;
+      const link = preparedLink, request = opening;
+      if (link.length > qrLinkLimit) {
+        qrStatus.textContent = "This lesson is too large for one QR code. Use Copy lesson link to share it.";
+        return;
+      }
+      qrStatus.textContent = "Making the QR code…";
+      try {
+        const encoder = await getQrEncoder();
+        if (request !== opening || !dialog.open || !qrPanel.open) return;
+        const qr = encoder(0, link.length <= 2331 ? "M" : "L");
+        qr.addData(link, "Byte");
+        qr.make();
+        qrImage.src = qrDownload.href = qr.createDataURL(6, 24);
+        qrImage.hidden = qrDownload.hidden = false;
+        qrStatus.textContent = "";
+      } catch {
+        if (request === opening) qrStatus.textContent = "The QR code couldn’t load. Use Copy lesson link.";
+      }
+    };
     function printNotes() {
       printArea.replaceChildren(...notes(currentLesson()).map(
         ([tag, value]) => U.util.el(tag, null, value)
@@ -121,9 +163,15 @@
       const request = ++opening;
       status.textContent = "";
       manualLink.hidden = true;
+      qrPanel.open = false;
+      qrImage.hidden = qrDownload.hidden = true;
+      qrImage.removeAttribute("src");
+      qrDownload.removeAttribute("href");
+      qrStatus.textContent = "";
       const lesson = currentLesson(), custom = currentIndex() >= U.demos.length;
       preparedLink = custom ? "" : demoLink();
       copyLink.disabled = custom;
+      qrPanel.hidden = custom;
       note.textContent = custom ? "The link includes this lesson’s text and code." : "";
       emailDraft(lesson, preparedLink);
       dialog.showModal();
@@ -133,6 +181,7 @@
         if (request !== opening || !dialog.open) return;
         preparedLink = link;
         copyLink.disabled = false;
+        qrPanel.hidden = false;
         emailDraft(lesson, link);
       } catch (error) {
         if (request !== opening || !dialog.open) return;

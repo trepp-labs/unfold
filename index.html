@@ -131,6 +131,14 @@
         <p><strong>Next ideas</strong> include short recall prompts and easier ways to return to a lesson later.</p>
         <p><a href="mailto:warren.ops@icloud.com">Email Trepp Labs</a> · <a href="https://github.com/warren-trepp" target="_blank" rel="noopener">Warren Trepp on GitHub</a></p>
       </section>
+      <section class="uf-app-access" aria-labelledby="ufGetAppTitle">
+        <h2 id="ufGetAppTitle">Get Unfold by QR code</h2>
+        <a href="https://trepp-labs.github.io/unfold/" target="_blank" rel="noopener">
+          <img src="assets/unfold-app-qr.png" width="148" height="148" loading="lazy"
+               alt="Scan to open the Unfold app">
+          Open Unfold on the web
+        </a>
+      </section>
     </div>
   </details>
   <dialog class="uf-share" id="ufShareDialog" aria-labelledby="ufShareTitle">
@@ -148,13 +156,11 @@
     <input class="uf-share-input" id="ufManualLink" type="url" aria-label="Lesson link" readonly hidden>
     <p class="uf-share-note" id="ufShareNote"></p>
     <p class="uf-share-status" id="ufShareStatus" role="status"></p>
-    <details class="uf-app-access">
-      <summary>Get Unfold by QR code</summary>
-      <a href="https://trepp-labs.github.io/unfold/" target="_blank" rel="noopener">
-        <img src="assets/unfold-app-qr.png" width="148" height="148" loading="lazy"
-             alt="Scan to open the Unfold app">
-        Open Unfold on the web
-      </a>
+    <details class="uf-app-access uf-lesson-qr" id="ufLessonQr">
+      <summary>Scan lesson QR code</summary>
+      <p class="uf-share-note" id="ufLessonQrStatus" role="status"></p>
+      <img id="ufLessonQrImage" width="300" height="300" alt="Scan to open this lesson" hidden>
+      <a id="ufLessonQrDownload" download="unfold-lesson-qr.gif" hidden>Download QR code</a>
     </details>
   </dialog>
 </div>
