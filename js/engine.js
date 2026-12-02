@@ -328,14 +328,14 @@ ${material.trim().slice(0, 12000)}`;
       next++;
       if (next < n) { await sleep(420 / speed); if (my !== session) return; }
     }
-    if (my === session) { playing = false; if (editor) editor.setEditable(true); ui(); }
+    if (my === session) { playing = false; if (editor) editor.setEditable(!script().shared); ui(); }
   }
   async function pause() {
     restartBeat = !settled;
     session++; playing = false; quiet();
     fresh = false; player.classList.remove("uf-fresh");
     if (!settled) await rebuild(idx);
-    if (editor) editor.setEditable(true);
+    if (editor) editor.setEditable(!script().shared);
     ui();
   }
   async function step(to, animate) {
@@ -348,7 +348,7 @@ ${material.trim().slice(0, 12000)}`;
       const ok = await playBeat(to);
       if (!ok || my !== session) return;
     } else { await rebuild(to); if (my !== session) return; }
-    if (editor) editor.setEditable(true);
+    if (editor) editor.setEditable(!script().shared);
     ui();
   }
 
@@ -389,7 +389,8 @@ ${material.trim().slice(0, 12000)}`;
     $("ufPlay").textContent = playing ? "Pause" : (end && !fresh ? "Replay" : "Play");
     $("ufBack").disabled = at === 0; $("ufNext").disabled = end;
     const code = player.dataset.layout === "code";
-    $("ufHint").textContent = playing ? "" : fresh ? "Press Play, or pick a step on the timeline." :
+    $("ufHint").textContent = playing ? "" : script().shared && code ? "Shared lesson. Code is read-only." :
+      fresh ? "Press Play, or pick a step on the timeline." :
       code ? "Paused. Edit the code and press Run" + (sample ? ", or ask a question." : ".") : "Paused." + (sample ? " Ask a question about this step." : " Step with the arrow keys.");
     $("ufQ").placeholder = code ? "Change the code above, then ask what happens." : "Ask anything about this step.";
   }
@@ -407,13 +408,14 @@ ${material.trim().slice(0, 12000)}`;
     cur = i; fresh = true; settled = true; restartBeat = false;
     updateVoiceButton();
     const s = script();
+    if (s.shared && editor) editor.setEditable(false);
     player.dataset.kind = kindKey(s.kind); player.dataset.layout = isCode(s) ? "code" : "board";
     player.classList.add("uf-fresh");
     $("ufKind").textContent = s.kind || "Explainer"; $("ufTitle").textContent = s.title;
     tabs(); buildTimeline();
     if (editor) requestAnimationFrame(() => editor.refresh());
     if (autoplay) { fresh = true; await play(); }
-    else { await rebuild(0); if (editor) { editor.setEditable(true); editor.refresh(); } ui(); }
+    else { await rebuild(0); if (editor) { editor.setEditable(!script().shared); editor.refresh(); } ui(); }
   }
 
   voiceButton.onclick = () => {
@@ -443,7 +445,7 @@ ${material.trim().slice(0, 12000)}`;
     if ($("ufShareDialog").open) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (t.closest && t.closest("input, textarea, [contenteditable], .CodeMirror")) return;
-    if (e.key === " " && !(t.closest && t.closest("button"))) { e.preventDefault(); playing ? pause() : play(); }
+    if (e.key === " " && !(t.closest && t.closest("button, summary"))) { e.preventDefault(); playing ? pause() : play(); }
     else if (e.key === "ArrowRight") { e.preventDefault(); step(idx + 1, true); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); step(idx - 1, false); }
     else if (e.key === "f" || e.key === "F") $("ufFull").click();
@@ -513,7 +515,28 @@ ${material.trim().slice(0, 12000)}`;
   loadMine();
   $("ufSpeed").textContent = speed + "×";
   player.style.setProperty("--uf-rate", String(1 / speed));
-  const linkedLesson = Number(new URLSearchParams(location.search).get("lesson")) - 1;
-  load(Number.isInteger(linkedLesson) && linkedLesson >= 0 && linkedLesson < U.demos.length ? linkedLesson : 0, false);
-  wire();
+  async function openInitialLesson() {
+    const linkedLesson = Number(new URLSearchParams(location.search).get("lesson")) - 1;
+    let index = Number.isInteger(linkedLesson) && linkedLesson >= 0 && linkedLesson < U.demos.length ? linkedLesson : 0;
+    if (U.isSharedLessonLink(location.hash)) {
+      try {
+        const lesson = cleanScript(await U.readSharedLesson(location.hash));
+        lesson.mine = false;
+        lesson.shared = true;
+        // A URL can carry sample code for viewing, but it must never start a worker.
+        for (const beat of lesson.beats) beat.do = beat.do.filter(action => action.run == null);
+        index = scripts.push(lesson) - 1;
+      } catch {
+        const error = $("ufLinkError");
+        error.textContent = "This shared lesson link could not be opened.";
+        error.hidden = false;
+      }
+    }
+    await load(index, false);
+    wire();
+  }
+  window.addEventListener("hashchange", event => {
+    if (U.isSharedLessonLink(new URL(event.oldURL).hash) || U.isSharedLessonLink(location.hash)) location.reload();
+  });
+  openInitialLesson();
 })();

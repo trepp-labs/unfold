@@ -362,8 +362,19 @@ body{
 .uf-share-header h2{margin:0;font-size:20px}
 .uf-share-options{display:grid;gap:8px}
 .uf-share .uf-btn{justify-content:flex-start;min-height:44px;text-decoration:none}
+.uf-share-input{box-sizing:border-box;width:100%;margin-top:10px;padding:9px;border:1px solid var(--rule);
+  border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
 .uf-share-note,.uf-share-status{margin:10px 0 0;color:var(--soft);font-size:13px;line-height:1.4}
 .uf-share-note:empty,.uf-share-status:empty,.uf-print-notes{display:none}
+.uf-about,.uf-app-access{border-top:1px solid var(--rule);padding-top:12px}
+.uf-app-access{margin-top:12px}
+.uf-about summary,.uf-app-access summary{cursor:pointer;font-weight:600}
+.uf-about-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px 26px}
+.uf-about-grid h2{font-size:17px;margin:16px 0 8px}
+.uf-about-grid p{margin:0 0 10px;color:var(--soft);font-size:14px}
+.uf-about a,.uf-app-access a{color:var(--accent)}
+.uf-app-access a{display:inline-grid;gap:8px;margin-top:10px}
+.uf-app-access img{display:block;border-radius:7px;background:white}
 
 @media print{
   :root{color-scheme:light}

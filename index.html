@@ -49,6 +49,7 @@
   </header>
 
   <nav class="uf-tabs" id="ufTabs" aria-label="Choose an explainer"></nav>
+  <p class="uf-share-note" id="ufLinkError" role="status" hidden></p>
 
   <section class="uf-player" id="ufPlayer" data-kind="bug" data-layout="code" data-state="paused" aria-label="Explainer player">
     <div class="uf-head">
@@ -115,6 +116,23 @@
   </section>
 
   <p class="uf-keys"><kbd>Space</kbd> play or pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>F</kbd> full screen</p>
+  <details class="uf-about">
+    <summary>About Unfold and how memory works</summary>
+    <div class="uf-about-grid">
+      <section aria-labelledby="ufMemoryTitle">
+        <h2 id="ufMemoryTitle">Two things about memory</h2>
+        <p><strong>Recall is practice.</strong> In one experiment, students who tried to recall the material remembered more later than students who reread it. <a href="https://pubmed.ncbi.nlm.nih.gov/16507066/" target="_blank" rel="noopener">Read the study</a></p>
+        <p><strong>A gap can help.</strong> Spacing out reviews can improve retention. A useful gap depends on when you’ll need to remember. <a href="https://pubmed.ncbi.nlm.nih.gov/19076480/" target="_blank" rel="noopener">Read the study</a></p>
+        <p>Try it in Unfold. Pause before the next step, explain what you expect to see, then replay the step to check.</p>
+      </section>
+      <section aria-labelledby="ufBuildingTitle">
+        <h2 id="ufBuildingTitle">What I’m building</h2>
+        <p>I’m building Unfold at Trepp Labs to turn things you’re trying to understand into lessons you can pause, replay, and share.</p>
+        <p><strong>Next ideas</strong> include short recall prompts and easier ways to return to a lesson later.</p>
+        <p><a href="mailto:warren.ops@icloud.com">Email Trepp Labs</a> · <a href="https://github.com/warren-trepp" target="_blank" rel="noopener">Warren Trepp on GitHub</a></p>
+      </section>
+    </div>
+  </details>
   <dialog class="uf-share" id="ufShareDialog" aria-labelledby="ufShareTitle">
     <form method="dialog" class="uf-share-header">
       <h2 id="ufShareTitle">Share lesson</h2>
@@ -127,8 +145,17 @@
       <a class="uf-btn" id="ufEmailNotes">Open email draft</a>
       <button class="uf-btn" type="button" id="ufCopy">Copy script JSON</button>
     </div>
+    <input class="uf-share-input" id="ufManualLink" type="url" aria-label="Lesson link" readonly hidden>
     <p class="uf-share-note" id="ufShareNote"></p>
     <p class="uf-share-status" id="ufShareStatus" role="status"></p>
+    <details class="uf-app-access">
+      <summary>Get Unfold by QR code</summary>
+      <a href="https://trepp-labs.github.io/unfold/" target="_blank" rel="noopener">
+        <img src="assets/unfold-app-qr.png" width="148" height="148" loading="lazy"
+             alt="Scan to open the Unfold app">
+        Open Unfold on the web
+      </a>
+    </details>
   </dialog>
 </div>
 <article class="uf-print-notes" id="ufPrintLesson"></article>
