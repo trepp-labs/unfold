@@ -1,0 +1,23 @@
+/* Unfold v2 design tokens. One visual world: a dark, cinematic stage. Every module styles through these. */
+:root{
+  color-scheme:dark;
+  --bg:#060a14;          /* page */
+  --stage:#0b1120;       /* player stage */
+  --panel:#111a2e;       /* cards, editor chrome */
+  --panel-2:#16213a;     /* raised / hover */
+  --ink:#eaf0fb;         /* primary text */
+  --soft:#9aa8c7;        /* secondary text */
+  --faint:#5d6b8c;       /* tertiary text, line numbers */
+  --rule:#24304f;        /* borders */
+  --accent:#7fa8ff;      /* per-subject accent; the engine overrides it per script kind */
+  --accent-ink:#06122e;  /* text on an accent fill */
+  --mark:#ffd84a;        /* highlighter: the ONE thing to look at right now */
+  --mark-ink:#2b2100;
+  --good:#5fd3a2; --warn:#f2bd62; --bad:#ff7d86;
+  --display:"Bricolage Grotesque","Trebuchet MS",sans-serif;
+  --body:"Figtree","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  --r:12px;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --uf-rate:1;           /* engine sets this to 1/speed; multiply animation durations by it */
+}

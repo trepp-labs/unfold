@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unfold Explainer Player</title>
+<link rel="icon" type="image/webp" href="assets/wt-monogram.webp">
+<link rel="stylesheet" href="vendor/codemirror/codemirror.css">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/blocks-core.css">
+<link rel="stylesheet" href="css/blocks-text.css">
+<link rel="stylesheet" href="css/blocks-visual.css">
+<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/engine.css">
+<link rel="stylesheet" href="css/brand.css">
+<script defer src="vendor/codemirror/codemirror.js"></script>
+<script defer src="vendor/codemirror/runmode.js"></script>
+<script defer src="vendor/codemirror/mode/javascript.js"></script>
+<script defer src="vendor/codemirror/mode/python.js"></script>
+<script defer src="vendor/codemirror/mode/xml.js"></script>
+<script defer src="vendor/codemirror/mode/css.js"></script>
+<script defer src="vendor/codemirror/mode/htmlmixed.js"></script>
+<script defer src="vendor/codemirror/mode/clike.js"></script>
+<script defer src="vendor/katex/katex.min.js"></script>
+<script defer src="js/core.js"></script>
+<script defer src="js/blocks-text.js"></script>
+<script defer src="js/blocks-visual.js"></script>
+<script defer src="js/editor.js"></script>
+<script defer src="js/demo-bug.js"></script>
+<script defer src="js/demo-maths.js"></script>
+<script defer src="js/demo-recipe.js"></script>
+<script defer src="js/demo-book.js"></script>
+<script defer src="audio/demo-narration.js"></script>
+<script defer src="js/share.js"></script>
+<script defer src="js/engine.js"></script>
+</head>
+<body>
+<div class="uf-page">
+  <header class="uf-top">
+    <span class="uf-logo">Unfold</span>
+    <p class="uf-tag">Playable explanations. Pause anywhere, change what is on screen, run it, and ask about it.</p>
+    <a class="uf-credit" href="https://github.com/trepp-labs" target="_blank" rel="noopener">
+      <img src="assets/wt-monogram.webp" alt="" width="36" height="36">
+      <span><small>Built by</small>Trepp Labs</span>
+    </a>
+  </header>
+
+  <nav class="uf-tabs" id="ufTabs" aria-label="Choose an explainer"></nav>
+
+  <section class="uf-player" id="ufPlayer" data-kind="bug" data-layout="code" data-state="paused" aria-label="Explainer player">
+    <div class="uf-head">
+      <span class="uf-kind" id="ufKind"></span>
+      <h1 class="uf-title" id="ufTitle"></h1>
+      <span class="uf-chapter" id="ufChapter"></span>
+    </div>
+
+    <div class="uf-stage" id="ufStage">
+      <div class="uf-editor" id="ufEditor"></div>
+      <div class="uf-board" id="ufBoard"></div>
+      <button class="uf-bigplay" id="ufBigPlay" type="button" aria-label="Play">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+    </div>
+
+    <div class="uf-caption">
+      <span class="uf-count" id="ufCount">1 / 1</span>
+      <p id="ufCaption" aria-live="polite"></p>
+      <button class="uf-btn uf-replay-step" id="ufReplayStep" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></svg>
+        Replay step
+      </button>
+    </div>
+
+    <form class="uf-ask" id="ufAsk" hidden>
+      <label for="ufQ" class="uf-sr">Question about this step</label>
+      <input id="ufQ" type="text" autocomplete="off" placeholder="Paused? Change the code or the text above, then ask what happens.">
+      <button class="uf-btn" id="ufAskBtn" type="submit">Ask</button>
+    </form>
+
+    <div class="uf-timeline" id="ufTimeline" role="group" aria-label="Chapters and steps"></div>
+
+    <div class="uf-bar">
+      <button class="uf-btn uf-primary" id="ufPlay" type="button">Play</button>
+      <button class="uf-btn uf-icon" id="ufBack" type="button" aria-label="Previous step">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+      <button class="uf-btn uf-icon" id="ufNext" type="button" aria-label="Next step">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+      <span class="uf-hint" id="ufHint"></span>
+      <span class="uf-spacer"></span>
+      <button class="uf-btn" id="ufSpeed" type="button" aria-label="Playback speed" title="Speed changes take effect on the next step">1×</button>
+      <button class="uf-btn" id="ufVoice" type="button" aria-label="Voice" aria-pressed="false" hidden>Voice off</button>
+      <button class="uf-btn" id="ufShare" type="button" aria-haspopup="dialog">Share</button>
+      <button class="uf-btn uf-icon" id="ufFull" type="button" aria-label="Full screen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <section class="uf-make" id="ufMake" hidden>
+    <div class="uf-make-text">
+      <h2>Explain something of yours</h2>
+      <p>Paste code, an error, a maths problem, a recipe, a passage or a question. Claude writes the script and the player builds it.</p>
+    </div>
+    <label for="ufSrc" class="uf-sr">What to explain</label>
+    <textarea id="ufSrc" placeholder="e.g. Why does 0.1 + 0.2 not equal 0.3 in JavaScript?"></textarea>
+    <div class="uf-make-row">
+      <button class="uf-btn uf-primary" id="ufBuild" type="button">Build explainer</button>
+      <span class="uf-status" id="ufStatus"></span>
+    </div>
+  </section>
+
+  <p class="uf-keys"><kbd>Space</kbd> play or pause <kbd>←</kbd> <kbd>→</kbd> step <kbd>F</kbd> full screen</p>
+  <dialog class="uf-share" id="ufShareDialog" aria-labelledby="ufShareTitle">
+    <form method="dialog" class="uf-share-header">
+      <h2 id="ufShareTitle">Share lesson</h2>
+      <button class="uf-btn" type="submit" autofocus>Close</button>
+    </form>
+    <div class="uf-share-options">
+      <button class="uf-btn" type="button" id="ufDownloadNotes">Download Markdown</button>
+      <button class="uf-btn" type="button" id="ufPrintNotes">Print / Save as PDF</button>
+      <button class="uf-btn" type="button" id="ufCopyLink">Copy lesson link</button>
+      <a class="uf-btn" id="ufEmailNotes">Open email draft</a>
+      <button class="uf-btn" type="button" id="ufCopy">Copy script JSON</button>
+    </div>
+    <p class="uf-share-note" id="ufShareNote"></p>
+    <p class="uf-share-status" id="ufShareStatus" role="status"></p>
+  </dialog>
+</div>
+<article class="uf-print-notes" id="ufPrintLesson"></article>
+
+</body>
+</html>

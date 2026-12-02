@@ -1,0 +1,16 @@
+/* Shared block primitives. Both block modules build on these so the board reads as one system. */
+.uf-block{position:relative;min-width:0;color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.5;transition:opacity calc(350ms * var(--uf-rate)) var(--ease)}
+.uf-block.uf-in{animation:uf-rise calc(460ms * var(--uf-rate)) var(--ease) both}
+.uf-block.uf-swap{animation:uf-fade calc(320ms * var(--uf-rate)) var(--ease) both}
+/* Staggered children: class="uf-kid" style="--i:2". They animate in order while the block carries .uf-in. Set --uf-step on the block to change the gap. */
+.uf-in .uf-kid{animation:uf-rise calc(420ms * var(--uf-rate)) var(--ease) both;animation-delay:calc(var(--i,0) * var(--uf-step,120ms) * var(--uf-rate))}
+/* An element added after the entrance (an appended maths line, a new row) that should rise in on its own. */
+.uf-pop{animation:uf-rise calc(420ms * var(--uf-rate)) var(--ease) both}
+@keyframes uf-rise{from{opacity:0;transform:translateY(12px)}}
+@keyframes uf-fade{from{opacity:0}}
+.uf-label{font:600 12.5px/1.2 var(--body);letter-spacing:.09em;text-transform:uppercase;color:var(--soft)}
+.uf-card{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r)}
+.uf-hot{background:var(--mark);color:var(--mark-ink);border-color:var(--mark)}
+.uf-block strong{font-weight:600;color:var(--ink)}
+.uf-block code{font-family:var(--mono);font-size:.86em;background:var(--panel-2);border:1px solid var(--rule);border-radius:5px;padding:.08em .35em}
+@media (prefers-reduced-motion: reduce){.uf-block.uf-in,.uf-block.uf-swap,.uf-in .uf-kid,.uf-pop{animation:none}}

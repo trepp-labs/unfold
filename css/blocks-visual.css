@@ -1,0 +1,148 @@
+/* Unfold v2 visual blocks: flow, nest, math, snippet. Styled only through tokens.css; entrances run while the block carries .uf-in. */
+
+/* Changes applied while the engine rebuilds the stage without animation. */
+.uf-vis-still,.uf-vis-still *{transition:none!important}
+
+/* ================= flow ================= */
+.uf-flow{display:flex;align-items:stretch;gap:6px;--s:340ms}
+.uf-flow-node{flex:1 1 auto;min-width:0;max-width:240px;display:grid;place-items:center;min-height:52px;padding:11px 13px;
+  background:var(--panel);border:1px solid var(--rule);border-radius:10px;color:var(--ink);
+  font:600 15.5px/1.25 var(--body);text-align:center;
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ink) 6%,transparent),0 10px 24px -18px var(--bg);
+  transition:background-color calc(340ms * var(--uf-rate)) var(--ease),color calc(340ms * var(--uf-rate)) var(--ease),
+    border-color calc(340ms * var(--uf-rate)) var(--ease),box-shadow calc(340ms * var(--uf-rate)) var(--ease)}
+.uf-flow-text{display:block;max-width:10em;overflow-wrap:anywhere;text-wrap:balance}
+.uf-flow-node.uf-hot{background:var(--mark);color:var(--mark-ink);border-color:var(--mark);
+  box-shadow:0 0 0 1px var(--mark),0 0 30px -4px color-mix(in srgb,var(--mark) 62%,transparent)}
+.uf-flow-arrow{flex:1 1 24px;min-width:24px;max-width:72px;display:grid;align-items:center}
+.uf-flow-svg{display:block;width:calc(100% - 3px);height:14px;overflow:visible}
+.uf-flow-line,.uf-flow-head{fill:none;stroke:var(--soft);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+
+/* Measuring pass (blocks-visual.js): the row at its natural width. */
+.uf-flow.uf-flow-m{width:max-content!important;max-width:none!important}
+.uf-flow-m .uf-flow-node{flex:0 0 auto}
+.uf-flow-m .uf-flow-arrow{flex:0 0 24px}
+
+/* Vertical: boxes stacked full width, arrows pointing down. */
+.uf-flow.uf-flow-v{flex-direction:column;gap:3px;max-width:460px}
+.uf-flow-v .uf-flow-node{flex:none;max-width:none;min-height:42px;padding:8px 16px}
+.uf-flow-v .uf-flow-text{max-width:none}
+.uf-flow-v .uf-flow-arrow{flex:none;max-width:none;height:24px;justify-items:center}
+.uf-flow-v .uf-flow-svg{width:18px;transform:rotate(90deg)}
+/* Fallback when the script could not measure: a narrow board always stacks. */
+@container (max-width:560px){
+  .uf-flow:not(.uf-flow-js){flex-direction:column;gap:3px}
+  .uf-flow:not(.uf-flow-js) .uf-flow-node{flex:none;max-width:none;min-height:42px;padding:8px 16px}
+  .uf-flow:not(.uf-flow-js) .uf-flow-text{max-width:none}
+  .uf-flow:not(.uf-flow-js) .uf-flow-arrow{flex:none;max-width:none;height:24px;justify-items:center}
+  .uf-flow:not(.uf-flow-js) .uf-flow-svg{width:18px;transform:rotate(90deg)}
+}
+
+/* Entrance: box, then its arrow, then the next box. --s is the gap between boxes (set by the script). */
+.uf-in.uf-flow .uf-flow-node{animation:uf-flow-pop calc(420ms * var(--uf-rate)) var(--ease) backwards;
+  animation-delay:calc(var(--i,0) * var(--s) * var(--uf-rate))}
+.uf-in.uf-flow .uf-flow-line{stroke-dasharray:1;animation:uf-flow-draw calc(var(--s) * .55 * var(--uf-rate)) cubic-bezier(.4,0,.2,1) backwards;
+  animation-delay:calc((var(--i,0) + .45) * var(--s) * var(--uf-rate))}
+.uf-in.uf-flow .uf-flow-head{animation:uf-flow-head calc(220ms * var(--uf-rate)) var(--ease) backwards;
+  animation-delay:calc((var(--i,0) + .85) * var(--s) * var(--uf-rate))}
+@keyframes uf-flow-pop{0%{opacity:0;transform:scale(.8)}60%{opacity:1;transform:scale(1.05)}}
+@keyframes uf-flow-draw{0%{stroke-dashoffset:1;opacity:0}12%{opacity:1}100%{stroke-dashoffset:0}}
+@keyframes uf-flow-head{from{opacity:0;transform:translateX(-6px)}}
+
+/* ================= nest ================= */
+.uf-nest{max-width:640px}
+.uf-nest-frame{position:relative;border:1.5px solid var(--c);border-radius:16px;padding:36px 12px 12px;background:var(--f);
+  transition:border-color calc(340ms * var(--uf-rate)) var(--ease),box-shadow calc(340ms * var(--uf-rate)) var(--ease)}
+.uf-nest-frame .uf-nest-frame{border-radius:13px}
+.uf-nest-frame .uf-nest-frame .uf-nest-frame{border-radius:10px}
+.uf-nest-d0{--c:color-mix(in srgb,var(--accent) 14%,var(--rule));--f:color-mix(in srgb,var(--accent) 3%,var(--panel));--t:var(--ink)}
+.uf-nest-d1{--c:color-mix(in srgb,var(--accent) 30%,var(--rule));--f:color-mix(in srgb,var(--accent) 7%,var(--panel));--t:var(--ink)}
+.uf-nest-d2{--c:color-mix(in srgb,var(--accent) 46%,var(--rule));--f:color-mix(in srgb,var(--accent) 11%,var(--panel));--t:var(--ink)}
+.uf-nest-d3{--c:color-mix(in srgb,var(--accent) 88%,var(--rule));--f:color-mix(in srgb,var(--accent) 17%,var(--panel));--t:var(--accent-ink)}
+.uf-nest-tab{position:absolute;top:-1.5px;left:14px;box-sizing:border-box;max-width:calc(100% - 28px);padding:5px 11px 6px;border-radius:0 0 9px 9px;
+  background:var(--c);color:var(--t);font:600 12.5px/1.2 var(--body);letter-spacing:.09em;text-transform:uppercase;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:background-color calc(340ms * var(--uf-rate)) var(--ease),color calc(340ms * var(--uf-rate)) var(--ease),opacity calc(340ms * var(--uf-rate)) var(--ease)}
+/* The innermost frame is the core: its label is the content, not a tab. */
+.uf-nest-core{padding:8px 6px}
+.uf-nest-core>.uf-nest-tab{position:static;display:inline-block;max-width:100%;vertical-align:top;padding:4px 10px;border-radius:7px;
+  background:transparent;color:var(--ink);font:600 15.5px/1.3 var(--body);letter-spacing:0;text-transform:none;white-space:normal;overflow-wrap:anywhere}
+.uf-nest-hot{border-color:var(--mark);box-shadow:0 0 0 1px var(--mark),0 0 30px -8px color-mix(in srgb,var(--mark) 60%,transparent)}
+.uf-nest-hot>.uf-nest-tab{background:var(--mark);color:var(--mark-ink)}
+.uf-nest-dim .uf-nest-frame:not(.uf-nest-hot){border-color:color-mix(in srgb,var(--c) 55%,var(--rule))}
+.uf-nest-dim .uf-nest-frame:not(.uf-nest-hot)>.uf-nest-tab{opacity:.6}
+.uf-nest-dim .uf-nest-core:not(.uf-nest-hot)>.uf-nest-tab{opacity:.8}
+@container (min-width:560px){
+  .uf-nest-frame{padding:40px 18px 18px}
+  .uf-nest-tab{left:18px;max-width:calc(100% - 36px)}
+  .uf-nest-core{padding:12px 10px}
+}
+/* Entrance: frames grow from the outside in, each tab drops after its frame. */
+.uf-in.uf-nest .uf-nest-frame{animation:uf-nest-grow calc(520ms * var(--uf-rate)) var(--ease) backwards;
+  animation-delay:calc(var(--i,0) * 240ms * var(--uf-rate))}
+.uf-in.uf-nest .uf-nest-tab{animation:uf-nest-tab calc(360ms * var(--uf-rate)) var(--ease) backwards;
+  animation-delay:calc((var(--i,0) * 240ms + 180ms) * var(--uf-rate))}
+@keyframes uf-nest-grow{from{opacity:0;transform:scale(.88)}}
+@keyframes uf-nest-tab{from{opacity:0;transform:translateY(-7px)}}
+
+/* ================= math ================= */
+.uf-math{display:grid;gap:8px;padding:4px 0 4px 22px;--uf-step:220ms}
+.uf-math::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:3px;transform-origin:top;
+  background:linear-gradient(to bottom,var(--accent),color-mix(in srgb,var(--accent) 28%,transparent))}
+.uf-math-line{display:flex;align-items:center;justify-content:space-between;gap:4px 24px;min-width:0;opacity:.72;
+  transition:opacity calc(350ms * var(--uf-rate)) var(--ease)}
+.uf-math-line:last-child{opacity:1}
+.uf-math-tex{flex:0 1 auto;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:4px 0;color:var(--ink);
+  scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+.uf-math .katex-display{margin:0;text-align:left}
+.uf-math .katex-display>.katex{text-align:left;white-space:nowrap}
+.uf-math .katex{font-size:1.25em;color:var(--ink)}
+.uf-math .katex-error{color:var(--bad)!important;font-family:var(--mono);font-size:.7em}
+.uf-math-raw{font:400 14px/1.5 var(--mono);white-space:pre}
+.uf-math-note{flex:0 1 auto;max-width:48%;text-align:right;font:400 14px/1.35 var(--body);color:var(--soft);overflow-wrap:anywhere}
+@container (max-width:560px){
+  .uf-math{padding-left:18px;gap:10px}
+  .uf-math-line{flex-direction:column;align-items:flex-start;justify-content:flex-start}
+  .uf-math-note{max-width:100%;text-align:left}
+  .uf-math .katex{font-size:1.15em}
+}
+/* Entrance: the rule grows, lines arrive one at a time; each arrives bright, then settles to its resting level. */
+.uf-in.uf-math::before{animation:uf-math-rule calc(620ms * var(--uf-rate)) var(--ease) backwards}
+.uf-in.uf-math .uf-math-line:not(.uf-math-new){animation:uf-math-in calc(720ms * var(--uf-rate)) var(--ease) backwards;
+  animation-delay:calc(var(--i,0) * var(--uf-step) * var(--uf-rate))}
+@keyframes uf-math-rule{from{transform:scaleY(0)}}
+@keyframes uf-math-in{0%{opacity:0;transform:translateY(12px)}45%{opacity:1;transform:none}72%{opacity:1}}
+
+/* ================= snippet ================= */
+.uf-snip{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);overflow:hidden;
+  font:400 14px/1.65 var(--mono);color:var(--ink);--uf-step:70ms}
+.uf-snip-scroll{overflow-x:auto;overflow-y:hidden;padding:10px 0;scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+.uf-snip-code{width:max-content;min-width:100%}
+.uf-snip-line{display:flex;background:var(--panel);white-space:pre;tab-size:2;
+  transition:background-color calc(340ms * var(--uf-rate)) var(--ease)}
+.uf-snip-no{position:sticky;left:0;flex:none;box-sizing:content-box;width:2ch;padding:0 12px 0 11px;border-left:3px solid transparent;
+  background:inherit;color:var(--faint);text-align:right;font-variant-numeric:tabular-nums;user-select:none;
+  transition:border-color calc(340ms * var(--uf-rate)) var(--ease),color calc(340ms * var(--uf-rate)) var(--ease)}
+.uf-snip-text{flex:1 0 auto;padding:0 18px 0 2px}
+.uf-snip-mark{background:color-mix(in srgb,var(--mark) 14%,var(--panel))}
+.uf-snip-mark .uf-snip-no{border-left-color:var(--mark);color:var(--mark)}
+/* Token colours (CodeMirror.runMode styles, prefixed uf-t-). */
+.uf-b-snippet .uf-t-keyword,.uf-b-snippet .uf-t-tag{color:var(--accent)}
+.uf-b-snippet .uf-t-string,.uf-b-snippet .uf-t-string-2{color:var(--good)}
+.uf-b-snippet .uf-t-number,.uf-b-snippet .uf-t-atom{color:var(--warn)}
+.uf-b-snippet .uf-t-comment{color:var(--faint);font-style:italic}
+.uf-b-snippet .uf-t-operator,.uf-b-snippet .uf-t-bracket{color:var(--soft)}
+/* Entrance: lines slide in one after another, then the marked lines light up. */
+.uf-in.uf-snip:not(.uf-snip-done) .uf-snip-line{animation:uf-snip-in calc(380ms * var(--uf-rate)) var(--ease) backwards;
+  animation-delay:calc(var(--i,0) * var(--uf-step) * var(--uf-rate))}
+.uf-in.uf-snip:not(.uf-snip-done) .uf-snip-mark{animation:uf-snip-in calc(380ms * var(--uf-rate)) var(--ease) backwards,uf-snip-mark calc(420ms * var(--uf-rate)) var(--ease) backwards;
+  animation-delay:calc(var(--i,0) * var(--uf-step) * var(--uf-rate)),calc((var(--n,1) * var(--uf-step) + 200ms) * var(--uf-rate))}
+.uf-in.uf-snip:not(.uf-snip-done) .uf-snip-mark .uf-snip-no{animation:uf-snip-edge calc(420ms * var(--uf-rate)) var(--ease) backwards;
+  animation-delay:calc((var(--n,1) * var(--uf-step) + 200ms) * var(--uf-rate))}
+@keyframes uf-snip-in{from{opacity:0;transform:translateX(-10px)}}
+@keyframes uf-snip-mark{from{background-color:var(--panel)}}
+@keyframes uf-snip-edge{from{border-left-color:transparent;color:var(--faint)}}
+
+@media (prefers-reduced-motion: reduce){
+  .uf-flow *,.uf-nest *,.uf-math *,.uf-math::before,.uf-snip *{animation:none!important;transition:none!important}
+}

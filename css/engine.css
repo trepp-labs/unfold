@@ -1,0 +1,11 @@
+/* Engine-owned transitions that sit on top of the shell and block styles. */
+.uf-board{justify-content:safe center}
+.uf-block.uf-leave,.uf-answer.uf-leave{opacity:0!important;transform:translateY(-10px);transition:opacity calc(200ms * var(--uf-rate)) var(--ease),transform calc(200ms * var(--uf-rate)) var(--ease)}
+@media (prefers-reduced-motion: reduce){.uf-block.uf-leave{transition:none}}
+/* Keep the whole player (stage, caption, timeline, controls) inside one laptop screen. */
+.uf-player:not(:fullscreen) .uf-stage{height:clamp(400px,52vh,560px)}
+@media (max-width:820px){.uf-player:not(:fullscreen) .uf-stage{height:auto}}
+/* On the wide single board, give the blocks more presence. */
+@media (min-width:900px){
+  .uf-player[data-layout="board"] .uf-board > .uf-block{zoom:1.2}
+}

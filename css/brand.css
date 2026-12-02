@@ -1,0 +1,43 @@
+.uf-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.uf-top .uf-logo { justify-self: start; }
+
+.uf-credit {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.uf-credit img {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.uf-credit small {
+  display: block;
+  margin-block-end: 3px;
+  color: var(--soft);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.uf-credit:hover { text-decoration: underline; }
+.uf-credit:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+@media (max-width: 640px) {
+  .uf-top { grid-template-columns: minmax(0, 1fr) auto; row-gap: 9px; }
+  .uf-top .uf-tag { grid-column: 1 / -1; }
+  .uf-credit { grid-column: 2; grid-row: 1; }
+}

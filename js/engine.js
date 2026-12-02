@@ -1,0 +1,519 @@
+/* Unfold v2 engine: playback, timeline, scrubbing, voice, ask, and scripts written by Claude. */
+(function () {
+  const U = window.Unfold;
+  /* ---------- scripts written by Claude ---------- */
+  const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const LANGS = ["javascript", "python", "htmlmixed", "css", "clike"];
+  function cleanAction(a) {
+    if (!a || typeof a !== "object") return null;
+    if (a.show) {
+      const b = U.blocks.sanitize(a.show);
+      return b ? {show: b} : null;
+    }
+    if (a.hide) return {hide: str(a.hide, 40)};
+    if (a.edit && typeof a.edit.to === "string") {
+      const e = {to: a.edit.to.slice(0, 3000)};
+      if (a.edit.file) e.file = str(a.edit.file, 40).replace(/[^\w.\-]/g, "");
+      if (LANGS.includes(a.edit.lang)) e.lang = a.edit.lang;
+      return {edit: e};
+    }
+    if (Array.isArray(a.mark)) return {mark: a.mark.filter(Number.isInteger).slice(0, 12)};
+    if (typeof a.run === "string") return {run: a.run.slice(0, 300)};
+    return null;
+  }
+  function cleanScript(raw) {
+    const out = [];
+    (Array.isArray(raw && raw.beats) ? raw.beats : []).slice(0, 18).forEach(bt => {
+      if (!bt || typeof bt !== "object") return;
+      const acts = (Array.isArray(bt.do) ? bt.do : []).slice(0, 6).map(cleanAction).filter(Boolean);
+      const say = str(bt.say, 260).trim();
+      if (!say) return;
+      const beat = {say, do: acts};
+      if (bt.chapter) beat.chapter = str(bt.chapter, 40);
+      out.push(beat);
+    });
+    if (out.length < 3) throw new Error("too short");
+    if (!out[0].chapter) out[0].chapter = "Start";
+    return {kind: str(raw.kind, 12) || "Idea", title: str(raw.title, 70) || "Your explainer", beats: out, mine: true};
+  }
+  const prompt = material => `You write scripts for Unfold, a playable step-by-step explainer in the style of an interactive screencast. A narrator speaks one or two sentences per beat while the stage changes: a code editor that types itself, and a board of visual blocks. The viewer can pause, edit the code, run it and ask questions.
+
+Explain the MATERIAL below to a curious non-expert. Be accurate and concrete. If it is a bug or an error, find the real cause and show the fix. If it is a problem, work it step by step and check the answer.
+
+Return ONLY one JSON object, no prose and no code fence:
+{"kind":"Bug"|"Maths"|"Recipe"|"Book"|"Idea","title":"under 50 characters","beats":[{"say":"...","chapter":"optional short name","do":[action, ...]}]}
+
+Beats: 9 to 13, in 3 or 4 chapters. The first beat of each chapter has "chapter" (a new chapter clears the board, the editor stays). The first beat shows a title block. Every beat has at least one action. "say" is spoken aloud: natural, under 150 characters, and it adds something the screen does not already say. End on a takeaway (callout or big). At most 5 blocks on the board per chapter: give blocks an "id" and show them again to change them (move "hot", add math lines) instead of adding more.
+
+Actions:
+{"show": block}  put a block on the board, or update the block with the same "id"
+{"hide": "id"}  remove a block
+{"edit": {"to": "FULL new text of the file", "file": "name.js", "lang": "javascript"}}  the editor animates the difference from the previous text. Use real newlines (\\n) and 2-space indentation. lang is one of javascript, python, htmlmixed, css, clike.
+{"mark": [3]}  highlight 1-based editor lines; [] clears
+{"run": "expression"}  ONLY for complete, self-contained plain JavaScript: runs the file, then evaluates the expression and shows its value or the error in the console
+
+Use the editor only when the material is code. When you use it, the board beside it is narrow: keep block text short. For JavaScript, use "run" to show the real failure and then the fixed result.
+
+Blocks:
+${U.blocks.promptDoc || ""}
+
+MATERIAL:
+${material.trim().slice(0, 12000)}`;
+
+  function parseResponse(text) {
+    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  }
+  const parseScript = text => cleanScript(parseResponse(text));
+
+  U.generation = {prompt, parseResponse, parseScript, cleanScript, cleanAction};
+  if (typeof document === "undefined") return;
+
+  const util = U.util, el = util.el;
+  const $ = id => document.getElementById(id);
+  const player = $("ufPlayer"), board = $("ufBoard"), captionEl = $("ufCaption");
+  const SPEEDS = [1, 1.25, 1.5, 0.75];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+  let scripts = U.demos.slice(), cur = 0, idx = 0, fresh = true, settled = true;
+  let playing = false, restartBeat = false, token = 0, session = 0, speed = 1;
+  const voiceButton = $("ufVoice");
+  const demoAudio = new Audio();
+  let finishDemoAudio, demoAudioStarted;
+  const recordedVoice = {
+    speak(_text, {rate, beat}) {
+      this.stop();
+      demoAudio.src = `audio/${cur}-${beat}.mp3`;
+      demoAudio.playbackRate = rate;
+      return new Promise(resolve => {
+        const finish = spoken => {
+          if (finishDemoAudio !== finish) return;
+          finishDemoAudio = null;
+          demoAudio.onended = demoAudio.onerror = null;
+          resolve(spoken);
+        };
+        finishDemoAudio = finish;
+        demoAudio.onended = () => finish(true);
+        demoAudio.onerror = () => finish(false);
+        demoAudioStarted = demoAudio.play().then(() => true, () => {
+          finish(false);
+          return false;
+        });
+      });
+    },
+    stop() {
+      demoAudio.pause();
+      finishDemoAudio?.(false);
+    }
+  };
+  let tts = null, voiceOn = false, sample = null, asking = false;
+  try {
+    const prefs = JSON.parse(localStorage.getItem("unfold.v2.playback") || "{}");
+    voiceOn = prefs.voiceOn === true;
+    if (SPEEDS.includes(prefs.speed)) speed = prefs.speed;
+  } catch {}
+  function savePlayback() {
+    try { localStorage.setItem("unfold.v2.playback", JSON.stringify({voiceOn, speed})); } catch {}
+  }
+  const voiceBackend = (beat = idx) => cur < U.demos.length && beat !== null ? recordedVoice : tts;
+  let onBoard = new Map();   // id -> {el, block}
+  const editor = U.createEditor ? U.createEditor($("ufEditor")) : null;
+
+  const script = () => scripts[cur];
+  const beats = () => script().beats;
+  const isCode = s => s.beats.some(b => (b.do || []).some(a => a.edit));
+  const kindKey = k => { k = String(k || "").toLowerCase();
+    if (/bug|code|error|js|python|program/.test(k)) return "bug"; if (/math/.test(k)) return "maths";
+    if (/recipe|cook|food/.test(k)) return "recipe"; if (/book|story|novel|poem|history/.test(k)) return "book"; return "idea"; };
+
+  /* ---------- board ---------- */
+  function clearBoard() { board.textContent = ""; onBoard = new Map(); }
+  async function clearBoardAnimated(ctx) {
+    if (!util.moving(ctx) || !board.children.length) return clearBoard();
+    [...board.children].forEach(c => c.classList.add("uf-leave"));
+    await util.wait(240, ctx);
+    if (!util.dead(ctx)) clearBoard();
+  }
+  function focusBlock(node, ctx) {
+    [...board.children].forEach(c => { c.classList.toggle("uf-now", c === node); c.classList.toggle("uf-old", c !== node); });
+    if (board.scrollHeight > board.clientHeight + 4) {
+      const top = Math.max(0, node.offsetTop + node.offsetHeight - board.clientHeight + 24);
+      board.scrollTo({top, behavior: util.moving(ctx) ? "smooth" : "auto"});
+    }
+  }
+  function removeAnswer() { const a = board.querySelector(".uf-answer"); if (a) a.remove(); }
+
+  async function applyAction(a, ctx) {
+    if (a.show) {
+      const b = a.show, had = b.id && onBoard.get(b.id);
+      let node;
+      if (had && had.el.isConnected) { node = U.blocks.update(had.el, had.block, b, ctx) || had.el; }
+      else { node = U.blocks.render(b, ctx); board.append(node); }
+      if (b.id) onBoard.set(b.id, {el: node, block: b});
+      focusBlock(node, ctx);
+      const d = U.blocks.duration ? U.blocks.duration(b) : 600;
+      await util.wait(had ? Math.min(d, 800) : d, ctx);
+    } else if (a.hide) {
+      const had = onBoard.get(a.hide);
+      if (had) { if (util.moving(ctx)) { had.el.classList.add("uf-leave"); await util.wait(220, ctx); } had.el.remove(); onBoard.delete(a.hide); }
+    } else if (editor && (a.edit || a.mark || a.run != null)) {
+      await editor.apply(a, ctx);
+    }
+  }
+
+  /* Rebuild the stage exactly as it stands after beat i, with no animation. i = -1 gives an empty stage. */
+  async function rebuild(i) {
+    const my = ++token, ctx = {animate: false, speed, cancelled: () => my !== token};
+    if (editor) editor.reset();
+    clearBoard();
+    const bs = beats();
+    let lastEdit = -1, n = 0;
+    for (let k = 0; k <= i; k++) (bs[k].do || []).forEach(a => { if (a.edit) lastEdit = n; n++; });
+    n = 0;
+    for (let k = 0; k <= i; k++) {
+      if (bs[k].chapter) clearBoard();
+      for (const a of (bs[k].do || [])) {
+        const stale = a.run != null && n < lastEdit; n++;
+        if (stale) continue;
+        await applyAction(a, ctx);
+        if (my !== token) return false;
+      }
+    }
+    idx = i; settled = true;
+    if (i >= 0) setCaption(bs[i].say, false);
+    ui();
+    return true;
+  }
+
+  /* ---------- caption + narration ---------- */
+  function setCaption(text, dim) {
+    captionEl.textContent = "";
+    const words = [];
+    String(text).split(/\s+/).filter(Boolean).forEach((w, i) => {
+      if (i) captionEl.append(" ");
+      const s = el("span", "uf-w" + (dim ? " uf-w-dim" : ""), w); captionEl.append(s); words.push(s);
+    });
+    return words;
+  }
+  function revealWords(words, ms, my) {
+    const t0 = performance.now();
+    (function tick() {
+      if (my !== token) return;
+      const n = Math.min(words.length, Math.ceil((performance.now() - t0) / ms * words.length));
+      for (let i = 0; i < n; i++) words[i].classList.remove("uf-w-dim");
+      if (n < words.length) requestAnimationFrame(tick);
+    })();
+  }
+  function quiet() {
+    recordedVoice.stop();
+    if (tts) try { tts.stop(); } catch (e) {}
+  }
+  function updateVoiceButton() {
+    voiceButton.hidden = !voiceBackend();
+    voiceButton.setAttribute("aria-pressed", String(voiceOn));
+    voiceButton.textContent = voiceOn ? "Voice on" : "Voice off";
+  }
+  function speak(text, beat = idx) {
+    const backend = voiceBackend(beat);
+    if (!voiceOn || !backend) return null;
+    const rate = clamp(speed, 0.7, 1.5);
+    if (backend === recordedVoice) return backend.speak(text, {rate, beat});
+    return backend.speak(text, {rate}).then(() => true, error => {
+      if (error?.code === "not_granted" && tts === backend) {
+        tts = null;
+        updateVoiceButton();
+      }
+      return false;
+    });
+  }
+
+  function showCue(words, cues, elapsed, my) {
+    let active = -1;
+    function tick() {
+      if (my !== token) return;
+      let next = active;
+      while (next + 1 < cues.length && cues[next + 1][0] <= elapsed()) next++;
+      if (next !== active) {
+        active = next;
+        const from = cues[active - 1]?.[1] ?? 0, to = cues[active][1];
+        words.forEach((word, i) => {
+          word.classList.toggle("uf-w-dim", i >= to);
+          word.classList.toggle("uf-w-current", i >= from && i < to);
+        });
+      }
+      if (active < cues.length - 1) requestAnimationFrame(tick);
+    }
+    tick();
+  }
+
+  function estimateAction(action) {
+    if (action.show) {
+      const duration = U.blocks.duration(action.show);
+      return onBoard.has(action.show.id) ? Math.min(duration, 800) : duration;
+    }
+    if (action.hide) return 220;
+    return editor?.estimate(action) ?? 0;
+  }
+
+  /* The recorded beat supplies a shared clock for captions and stage actions. */
+  async function playBeat(i) {
+    const my = ++token, rate = speed, beat = beats()[i];
+    const ctx = {animate: true, speed: rate, cancelled: () => my !== token};
+    settled = false; idx = i; ui(); removeAnswer();
+    const words = setCaption(beat.say, true);
+    const timing = U.demoNarration?.[cur]?.[i], actions = beat.do || [];
+    const usingRecording = timing && voiceOn && voiceBackend(i) === recordedVoice;
+    const speaking = speak(beat.say);
+    let media = usingRecording && await demoAudioStarted;
+    if (my !== token) return false;
+    let offset = 0, anchor = performance.now();
+    const elapsed = () => {
+      const now = performance.now();
+      if (media) {
+        offset = demoAudio.currentTime * 1000;
+        anchor = now;
+        media = !!finishDemoAudio;
+      }
+      return offset + (now - anchor) * rate;
+    };
+    const duration = timing?.[0] ?? (speaking ? words.length / 2.7 * 1000 + 250 : 700 + beat.say.length * 42);
+    const clearTime = beat.chapter && i > 0 && board.children.length ? 240 : 0;
+    const estimates = timing && !util.reduced ? actions.map(estimateAction) : [];
+    const total = estimates.reduce((sum, ms) => sum + ms, clearTime);
+    const squeeze = timing ? Math.max(1, total / (duration * 0.86)) : 1;
+    const gap = timing && actions.length > 1 ? Math.max(0, duration * 0.72 - total / squeeze) / (actions.length - 1) : 0;
+    ctx.speed *= squeeze;
+    player.style.setProperty("--uf-rate", String(1 / ctx.speed));
+    if (timing) showCue(words, timing[1], elapsed, my);
+    else revealWords(words, util.reduced ? 1 : duration / rate, my);
+    if (beat.chapter) {
+      if (i > 0) await clearBoardAnimated(ctx);
+      else clearBoard();
+      if (my !== token) return false;
+    }
+    let nextAction = clearTime / squeeze;
+    for (const [index, action] of actions.entries()) {
+      if (timing && index > 0 && !util.reduced) {
+        while (my === token && elapsed() < nextAction) await sleep(24);
+        if (my !== token) return false;
+      }
+      await applyAction(action, ctx);
+      if (my !== token) return false;
+      nextAction += (estimates[index] ?? 0) / squeeze + gap;
+    }
+    const spoken = speaking && await speaking;
+    if (my !== token) return false;
+    if (!spoken) await sleep(Math.max(0, (duration - elapsed()) / rate));
+    if (my !== token) return false;
+    words.forEach(word => word.classList.remove("uf-w-dim", "uf-w-current"));
+    settled = true;
+    return true;
+  }
+
+  /* ---------- transport ---------- */
+  async function play() {
+    if (playing) return;
+    const n = beats().length, my = ++session;
+    playing = true; player.classList.remove("uf-fresh");
+    const replay = restartBeat;
+    let next = replay ? idx : (fresh || idx >= n - 1) ? 0 : idx + 1;
+    restartBeat = false; fresh = false; ui();
+    if (replay || next === 0) await rebuild(next - 1);
+    else if (!settled || (editor && editor.dirty())) await rebuild(idx);
+    if (my !== session) return;
+    if (editor) editor.setEditable(false);
+    while (playing && my === session && next < n) {
+      const ok = await playBeat(next);
+      if (!ok || my !== session) return;
+      next++;
+      if (next < n) { await sleep(420 / speed); if (my !== session) return; }
+    }
+    if (my === session) { playing = false; if (editor) editor.setEditable(true); ui(); }
+  }
+  async function pause() {
+    restartBeat = !settled;
+    session++; playing = false; quiet();
+    fresh = false; player.classList.remove("uf-fresh");
+    if (!settled) await rebuild(idx);
+    if (editor) editor.setEditable(true);
+    ui();
+  }
+  async function step(to, animate) {
+    const n = beats().length; to = clamp(to, 0, n - 1);
+    const my = ++session; restartBeat = false; playing = false; quiet(); fresh = false; player.classList.remove("uf-fresh");
+    if (editor) editor.setEditable(false);
+    if (animate) {
+      if (!(to === idx + 1 && settled && !(editor && editor.dirty()))) { await rebuild(to - 1); if (my !== session) return; }
+      ui();
+      const ok = await playBeat(to);
+      if (!ok || my !== session) return;
+    } else { await rebuild(to); if (my !== session) return; }
+    if (editor) editor.setEditable(true);
+    ui();
+  }
+
+  /* ---------- chrome ---------- */
+  function chapters() {
+    const out = [];
+    beats().forEach((b, i) => { if (b.chapter || !out.length) out.push({name: b.chapter || "Start", from: i, n: 0}); out[out.length - 1].n++; });
+    return out;
+  }
+  function buildTimeline() {
+    const tl = $("ufTimeline"); tl.textContent = "";
+    chapters().forEach(ch => {
+      const c = el("div", "uf-chap"); c.style.flexGrow = ch.n; c.dataset.from = ch.from; c.dataset.n = ch.n;
+      c.append(el("span", "uf-chap-name", ch.name));
+      const segs = el("div", "uf-segs");
+      for (let k = ch.from; k < ch.from + ch.n; k++) {
+        const b = el("button", "uf-seg"); b.type = "button"; b.dataset.k = k;
+        b.setAttribute("aria-label", "Step " + (k + 1) + ": " + beats()[k].say);
+        b.append(el("span", "uf-tip", beats()[k].say));
+        b.onclick = () => step(k, true);
+        segs.append(b);
+      }
+      c.append(segs); tl.append(c);
+    });
+  }
+  function ui() {
+    const n = beats().length, at = Math.max(0, idx), end = idx >= n - 1;
+    player.dataset.state = playing ? "playing" : "paused";
+    $("ufCount").textContent = (at + 1) + " / " + n;
+    let chName = "";
+    document.querySelectorAll("#ufTimeline .uf-chap").forEach(c => {
+      const from = +c.dataset.from, on = at >= from && at < from + (+c.dataset.n);
+      c.classList.toggle("uf-chap-cur", on); if (on) chName = c.firstChild.textContent;
+    });
+    $("ufChapter").textContent = chName;
+    document.querySelectorAll("#ufTimeline .uf-seg").forEach(b => { const k = +b.dataset.k;
+      b.classList.toggle("uf-done", k < at || (k === at && end && !playing && !fresh)); b.classList.toggle("uf-cur", k === at && !(end && !playing && !fresh)); });
+    $("ufPlay").textContent = playing ? "Pause" : (end && !fresh ? "Replay" : "Play");
+    $("ufBack").disabled = at === 0; $("ufNext").disabled = end;
+    const code = player.dataset.layout === "code";
+    $("ufHint").textContent = playing ? "" : fresh ? "Press Play, or pick a step on the timeline." :
+      code ? "Paused. Edit the code and press Run" + (sample ? ", or ask a question." : ".") : "Paused." + (sample ? " Ask a question about this step." : " Step with the arrow keys.");
+    $("ufQ").placeholder = code ? "Change the code above, then ask what happens." : "Ask anything about this step.";
+  }
+  function tabs() {
+    const t = $("ufTabs"); t.textContent = "";
+    scripts.forEach((s, i) => {
+      const b = el("button", "uf-tab"); b.type = "button"; b.setAttribute("aria-pressed", String(i === cur));
+      b.append(el("small", null, s.kind || "Yours"), el("span", null, s.title));
+      b.onclick = () => load(i, true);
+      t.append(b);
+    });
+  }
+  async function load(i, autoplay) {
+    session++; token++; playing = false; quiet();
+    cur = i; fresh = true; settled = true; restartBeat = false;
+    updateVoiceButton();
+    const s = script();
+    player.dataset.kind = kindKey(s.kind); player.dataset.layout = isCode(s) ? "code" : "board";
+    player.classList.add("uf-fresh");
+    $("ufKind").textContent = s.kind || "Explainer"; $("ufTitle").textContent = s.title;
+    tabs(); buildTimeline();
+    if (editor) requestAnimationFrame(() => editor.refresh());
+    if (autoplay) { fresh = true; await play(); }
+    else { await rebuild(0); if (editor) { editor.setEditable(true); editor.refresh(); } ui(); }
+  }
+
+  voiceButton.onclick = () => {
+    voiceOn = !voiceOn;
+    savePlayback();
+    updateVoiceButton();
+    if (!voiceOn) quiet();
+    else if (!fresh && !playing && settled) speak(beats()[idx].say);
+  };
+
+  $("ufPlay").onclick = () => playing ? pause() : play();
+  $("ufBigPlay").onclick = () => play();
+  $("ufNext").onclick = () => step(idx + 1, true);
+  $("ufBack").onclick = () => step(idx - 1, false);
+  $("ufReplayStep").onclick = () => step(idx, true);
+  $("ufSpeed").onclick = () => {
+    speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    savePlayback();
+    $("ufSpeed").textContent = speed + "×";
+    if (settled) player.style.setProperty("--uf-rate", String(1 / speed));
+  };
+  U.setupSharing(script, () => cur, () => playing ? pause() : quiet());
+  $("ufFull").onclick = () => { try { (document.fullscreenElement ? document.exitFullscreen() : player.requestFullscreen()).catch(() => {}); } catch (e) {} };
+  document.addEventListener("fullscreenchange", () => { if (editor) setTimeout(() => editor.refresh(), 60); });
+  document.addEventListener("keydown", e => {
+    const t = e.target;
+    if ($("ufShareDialog").open) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (t.closest && t.closest("input, textarea, [contenteditable], .CodeMirror")) return;
+    if (e.key === " " && !(t.closest && t.closest("button"))) { e.preventDefault(); playing ? pause() : play(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); step(idx + 1, true); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); step(idx - 1, false); }
+    else if (e.key === "f" || e.key === "F") $("ufFull").click();
+  });
+
+  /* ---------- scripts written by Claude ---------- */
+  function saveMine() { try { localStorage.setItem("unfold.v2.mine", JSON.stringify(scripts.filter(s => s.mine).slice(-6))); } catch (e) {} }
+  function loadMine() { try { (JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]") || []).forEach(r => { try { scripts.push(cleanScript(r)); } catch (e) {} }); } catch (e) {} }
+
+  async function wire() {
+    let ok = false;
+    for (let i = 0; i < 16 && !ok; i++) { ok = !!(window.claude && window.claude.use); if (!ok) await sleep(250); }
+    if (!ok) return;
+    window.claude.use("tts").then(t => {
+      if (!t) return;
+      tts = t;
+      updateVoiceButton();
+    }).catch(() => {});
+    try { sample = await window.claude.use("sample"); } catch (e) {}
+    if (!sample) return;
+    $("ufMake").hidden = false; $("ufAsk").hidden = false; ui();
+
+    $("ufAsk").addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const q = $("ufQ").value.trim();
+      if (asking || !q) return;
+      if (playing) await pause();
+      asking = true; $("ufAskBtn").disabled = true;
+      removeAnswer();
+      const card = el("div", "uf-block uf-answer"), body = el("span", null, "Thinking…");
+      card.append(el("b", null, q), body); board.append(card); focusBlock(card, {animate: true});
+      const s = script(), outline = s.beats.slice(0, idx + 1).map((b, i) => (i + 1) + ". " + b.say).join("\n");
+      const code = editor && player.dataset.layout === "code" ? "\n\nEditor right now (the viewer may have edited it):\n" + editor.getValue().slice(0, 4000) + "\n\nConsole right now:\n" + editor.getConsole().slice(0, 1200) : "";
+      const input = `You are the narrator of a step-by-step explainer titled "${s.title}". The viewer paused on step ${idx + 1} and asks a question. Answer in at most 80 words of plain text, no markdown. If they changed the code, say exactly what their change does.\n\nSteps so far:\n${outline}\n\nOn the board now:\n${board.innerText.slice(0, 2500)}${code}\n\nQuestion: ${q.slice(0, 600)}`;
+      try {
+        const out = await sample(input, {cache: false, onText: ({text}) => { body.textContent = text; }});
+        body.textContent = out.text || "No answer came back.";
+        $("ufQ").value = "";
+        if (out.text) speak(out.text.slice(0, 1500), null);
+      } catch (e) {
+        body.textContent = e && e.code === "rate_limited" ? "Claude is busy right now. Wait a minute, then ask again." : "The answer did not arrive. Ask again.";
+      }
+      asking = false; $("ufAskBtn").disabled = false;
+    });
+
+    let building = false;
+    $("ufBuild").onclick = async () => {
+      const text = $("ufSrc").value.trim(), status = $("ufStatus");
+      if (building) return;
+      if (!text) { status.textContent = "Paste or type something to explain first."; return; }
+      building = true; $("ufBuild").disabled = true; status.textContent = "Writing the script. This takes up to a minute…";
+      try {
+        const out = await sample(prompt(text), {cache: false, modelTier: "complex"});
+        const s = parseScript(out.text || "");
+        scripts.push(s); saveMine(); status.textContent = "";
+        player.scrollIntoView({block: "start", behavior: util.reduced ? "auto" : "smooth"});
+        load(scripts.length - 1, true);
+      } catch (e) {
+        if (e && e.code === "not_granted") $("ufMake").hidden = true;
+        else status.textContent = e && e.code === "rate_limited" ? "Claude is busy right now. Wait a minute, then try again." : "That script did not come back in a usable shape. Try again, or shorten what you pasted.";
+      }
+      building = false; $("ufBuild").disabled = false;
+    };
+  }
+
+  U.engine = {load, play, pause, step, state: () => ({cur, idx, playing, fresh, settled})};
+  loadMine();
+  $("ufSpeed").textContent = speed + "×";
+  player.style.setProperty("--uf-rate", String(1 / speed));
+  const linkedLesson = Number(new URLSearchParams(location.search).get("lesson")) - 1;
+  load(Number.isInteger(linkedLesson) && linkedLesson >= 0 && linkedLesson < U.demos.length ? linkedLesson : 0, false);
+  wire();
+})();

@@ -1,0 +1,218 @@
+/* Unfold v2 editor: tab bar, CodeMirror theme "unfold", console. Everything from the tokens, scoped under .uf-editor. */
+
+.uf-editor .uf-ed{
+  flex:1 1 auto;min-width:0;min-height:0;height:100%;
+  display:flex;flex-direction:column;
+  background:var(--panel);color:var(--ink);
+  font-family:var(--body);
+}
+
+/* ---------- tab bar ---------- */
+.uf-editor .uf-ed-tabs{
+  flex:0 0 38px;display:flex;align-items:stretch;justify-content:space-between;gap:12px;
+  padding-right:12px;min-width:0;
+  background:color-mix(in srgb,var(--panel) 62%,var(--stage));
+  border-bottom:1px solid var(--rule);
+}
+.uf-editor .uf-ed-tab{
+  display:flex;align-items:center;gap:9px;min-width:0;
+  padding:0 16px 0 14px;
+  background:var(--panel);
+  border-right:1px solid var(--rule);
+  box-shadow:inset 0 2px 0 var(--accent);
+  margin-bottom:-1px;
+}
+.uf-editor .uf-ed-dot{
+  flex:0 0 auto;width:9px;height:9px;border-radius:3px;
+  background:var(--warn);
+}
+.uf-editor .uf-ed-dot[data-lang="python"]{background:var(--accent)}
+.uf-editor .uf-ed-dot[data-lang="htmlmixed"],
+.uf-editor .uf-ed-dot[data-lang="xml"]{background:var(--bad)}
+.uf-editor .uf-ed-dot[data-lang="css"]{background:var(--good)}
+.uf-editor .uf-ed-dot[data-lang="clike"],
+.uf-editor .uf-ed-dot[data-lang="cpp"],
+.uf-editor .uf-ed-dot[data-lang="java"],
+.uf-editor .uf-ed-dot[data-lang="text"]{background:var(--soft)}
+.uf-editor .uf-ed-file{
+  font:400 13px/1 var(--mono);color:var(--ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.uf-editor .uf-ed-chip{
+  flex:0 0 auto;align-self:center;
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 9px;border-radius:999px;
+  border:1px solid var(--rule);
+  font:600 10.5px/1 var(--body);letter-spacing:.09em;white-space:nowrap;
+  color:var(--soft);
+  transition:color calc(220ms * var(--uf-rate)) var(--ease),border-color calc(220ms * var(--uf-rate)) var(--ease),background-color calc(220ms * var(--uf-rate)) var(--ease);
+}
+.uf-editor .uf-ed-chip::before{
+  content:"";width:6px;height:6px;border-radius:50%;background:var(--faint);
+}
+.uf-editor .uf-ed-chip-live{
+  color:var(--good);
+  border-color:color-mix(in srgb,var(--good) 45%,transparent);
+  background:color-mix(in srgb,var(--good) 10%,transparent);
+}
+.uf-editor .uf-ed-chip-live::before{background:var(--good)}
+
+/* ---------- code area ---------- */
+.uf-editor .uf-ed-code{flex:1 1 0;min-height:0;min-width:0;position:relative;overflow:hidden}
+.uf-editor .CodeMirror{
+  height:100%;
+  background:var(--panel);color:var(--ink);
+  font-family:var(--mono);font-size:14px;line-height:1.6;
+  font-variant-ligatures:none;
+}
+.uf-editor .CodeMirror-lines{padding:10px 0}
+.uf-editor .CodeMirror pre.CodeMirror-line,
+.uf-editor .CodeMirror pre.CodeMirror-line-like{
+  padding:0 16px 0 12px;
+  /* no ligatures: a lesson about <= against < must show both characters */
+  -webkit-font-variant-ligatures:none;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0;
+}
+.uf-editor .CodeMirror-gutters{
+  background:var(--panel);
+  border-right:1px solid var(--rule);
+}
+.uf-editor .CodeMirror-linenumber{
+  min-width:28px;padding:0 10px 0 8px;
+  color:var(--faint);font-size:12.5px;
+}
+.uf-editor .CodeMirror-scrollbar-filler,
+.uf-editor .CodeMirror-gutter-filler{background:var(--panel)}
+.uf-editor .CodeMirror-vscrollbar,
+.uf-editor .CodeMirror-hscrollbar,
+.uf-editor .uf-ed-out{scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+.uf-editor .CodeMirror-cursor{border-left:2px solid var(--accent)}
+.uf-editor .CodeMirror-selected,
+.uf-editor .CodeMirror-focused .CodeMirror-selected{background:color-mix(in srgb,var(--accent) 28%,transparent)}
+.uf-editor .CodeMirror-line::selection,
+.uf-editor .CodeMirror-line > span::selection,
+.uf-editor .CodeMirror-line > span > span::selection{background:color-mix(in srgb,var(--accent) 28%,transparent)}
+.uf-editor .CodeMirror-matchingbracket{color:var(--ink);box-shadow:0 0 0 1px var(--rule)}
+
+/* syntax */
+.uf-editor .cm-s-unfold .cm-keyword{color:var(--accent)}
+.uf-editor .cm-s-unfold .cm-atom,
+.uf-editor .cm-s-unfold .cm-number{color:var(--warn)}
+.uf-editor .cm-s-unfold .cm-string,
+.uf-editor .cm-s-unfold .cm-string-2{color:var(--good)}
+.uf-editor .cm-s-unfold .cm-comment{color:var(--faint);font-style:italic}
+.uf-editor .cm-s-unfold .cm-def{color:color-mix(in srgb,var(--ink) 72%,var(--accent))}
+.uf-editor .cm-s-unfold .cm-property{color:color-mix(in srgb,var(--ink) 66%,var(--soft))}
+.uf-editor .cm-s-unfold .cm-variable,
+.uf-editor .cm-s-unfold .cm-variable-2,
+.uf-editor .cm-s-unfold .cm-variable-3,
+.uf-editor .cm-s-unfold .cm-type{color:var(--ink)}
+.uf-editor .cm-s-unfold .cm-operator,
+.uf-editor .cm-s-unfold .cm-bracket,
+.uf-editor .cm-s-unfold .cm-meta,
+.uf-editor .cm-s-unfold .cm-punctuation{color:var(--soft)}
+.uf-editor .cm-s-unfold .cm-builtin,
+.uf-editor .cm-s-unfold .cm-qualifier,
+.uf-editor .cm-s-unfold .cm-tag{color:color-mix(in srgb,var(--accent) 78%,var(--ink))}
+.uf-editor .cm-s-unfold .cm-attribute{color:var(--warn)}
+.uf-editor .cm-s-unfold .cm-link{color:var(--accent);text-decoration:underline}
+.uf-editor .cm-s-unfold .cm-error{color:var(--bad)}
+.uf-editor .cm-s-unfold .cm-header,
+.uf-editor .cm-s-unfold .cm-strong{color:var(--ink);font-weight:600}
+
+/* line states */
+.uf-editor .uf-ed-active{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.uf-editor .uf-ed-tint{
+  background:color-mix(in srgb,var(--accent) 15%,transparent);
+  animation:uf-ed-tint calc(1200ms * var(--uf-rate)) var(--ease) both;
+}
+.uf-editor .uf-ed-mark{
+  background:color-mix(in srgb,var(--mark) 15%,transparent);
+  box-shadow:inset 3px 0 0 var(--mark);
+}
+.uf-editor .uf-ed-mark-g .CodeMirror-linenumber{color:var(--mark)}
+.uf-editor .uf-ed-sel{background:color-mix(in srgb,var(--accent) 38%,transparent);border-radius:2px}
+
+/* the lesson's own cursor: a bookmark widget, so it shows without focus */
+.uf-editor .uf-ed-cursor{
+  display:inline-block;width:0;height:1.25em;vertical-align:text-bottom;
+  margin:0 -1px;border-left:2px solid var(--accent);
+  box-shadow:0 0 8px color-mix(in srgb,var(--accent) 70%,transparent);
+  pointer-events:none;
+  animation:uf-ed-blink calc(1000ms * var(--uf-rate)) steps(1,end) calc(400ms * var(--uf-rate)) infinite;
+}
+
+/* ---------- note + console ---------- */
+.uf-editor .uf-ed-note{
+  flex:0 0 auto;padding:6px 14px;
+  font:500 12.5px/1.3 var(--body);color:var(--warn);
+  background:color-mix(in srgb,var(--warn) 9%,var(--panel));
+  border-top:1px solid color-mix(in srgb,var(--warn) 30%,var(--rule));
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.uf-editor .uf-ed-note[hidden]{display:none}
+.uf-editor .uf-ed-console{
+  flex:0 0 132px;min-height:0;display:flex;flex-direction:column;
+  background:color-mix(in srgb,var(--panel) 55%,var(--bg));
+  border-top:1px solid var(--rule);
+}
+.uf-editor .uf-ed-chead{
+  flex:0 0 32px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 10px 0 14px;
+}
+.uf-editor .uf-ed-ctitle{font:600 10.5px/1 var(--body);letter-spacing:.12em;color:var(--faint)}
+.uf-editor .uf-ed-run{
+  appearance:none;display:inline-flex;align-items:center;gap:7px;
+  height:24px;padding:0 11px 0 9px;border-radius:7px;
+  border:1px solid color-mix(in srgb,var(--good) 50%,transparent);
+  background:color-mix(in srgb,var(--good) 14%,transparent);
+  color:var(--good);font:600 12px/1 var(--body);cursor:pointer;
+  transition:background-color calc(160ms * var(--uf-rate)) var(--ease),opacity calc(160ms * var(--uf-rate)) var(--ease);
+}
+.uf-editor .uf-ed-run::before{
+  content:"";width:0;height:0;
+  border-style:solid;border-width:4.5px 0 4.5px 7px;
+  border-color:transparent transparent transparent currentColor;
+}
+.uf-editor .uf-ed-run:hover:not(:disabled){background:color-mix(in srgb,var(--good) 26%,transparent)}
+.uf-editor .uf-ed-run:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.uf-editor .uf-ed-run:disabled{
+  cursor:default;color:var(--faint);
+  border-color:var(--rule);background:transparent;
+}
+.uf-editor .uf-ed-run[hidden]{display:none}
+.uf-editor .uf-ed-run.uf-ed-pressed{animation:uf-ed-press calc(520ms * var(--uf-rate)) var(--ease)}
+.uf-editor .uf-ed-out{
+  flex:1 1 0;min-height:0;overflow:auto;
+  padding:0 14px 10px;
+  font:400 12.5px/1.55 var(--mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0;
+  color:var(--ink);
+}
+.uf-editor .uf-ed-out:empty::before{content:attr(data-hint);color:var(--faint);font-family:var(--body);font-size:12.5px}
+.uf-editor .uf-ed-line{white-space:pre-wrap;overflow-wrap:anywhere}
+.uf-editor .uf-ed-l-prompt{color:var(--soft)}
+.uf-editor .uf-ed-l-log,
+.uf-editor .uf-ed-l-warn,
+.uf-editor .uf-ed-l-error{color:var(--ink)}
+.uf-editor .uf-ed-l-val{color:var(--good)}
+.uf-editor .uf-ed-l-err{color:var(--bad)}
+.uf-editor .uf-ed-l-note{color:var(--soft);font-family:var(--body)}
+.uf-editor .uf-ed-l-warn-note{color:var(--warn)}
+.uf-editor .uf-ed-l-val,
+.uf-editor .uf-ed-l-err{animation:uf-ed-rise calc(260ms * var(--uf-rate)) var(--ease) both}
+
+@keyframes uf-ed-blink{0%{opacity:1}50%{opacity:0}100%{opacity:1}}
+@keyframes uf-ed-tint{0%,35%{background-color:color-mix(in srgb,var(--accent) 15%,transparent)}100%{background-color:transparent}}
+@keyframes uf-ed-press{
+  0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--good) 60%,transparent);color:var(--good);border-color:var(--good)}
+  100%{box-shadow:0 0 0 9px transparent}
+}
+@keyframes uf-ed-rise{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+@media (prefers-reduced-motion:reduce){
+  .uf-editor .uf-ed-cursor,
+  .uf-editor .uf-ed-tint,
+  .uf-editor .uf-ed-run.uf-ed-pressed,
+  .uf-editor .uf-ed-l-val,
+  .uf-editor .uf-ed-l-err{animation:none}
+  .uf-editor .uf-ed-tint{background:transparent}
+}
