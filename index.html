@@ -35,6 +35,7 @@
 <script defer src="js/demo-book.js"></script>
 <script defer src="audio/demo-narration.js"></script>
 <script defer src="js/share.js"></script>
+<script defer src="js/new-question.js"></script>
 <script defer src="js/engine.js"></script>
 </head>
 <body>
@@ -48,6 +49,19 @@
     </a>
   </header>
 
+  <div class="uf-workspace-controls">
+    <button class="uf-btn uf-primary" id="ufNewQuestion" type="button" aria-haspopup="dialog">Ask a new question</button>
+    <label>Theme <select id="ufTheme" aria-label="Theme"><option value="original">Original</option><option value="oxblood">Oxblood steel</option><option value="blueprint">Blueprint</option></select></label>
+  </div>
+  <dialog class="uf-share" id="ufNewDialog" aria-labelledby="ufNewTitle">
+    <form method="dialog" class="uf-share-header"><h2 id="ufNewTitle">Ask a new question</h2><button class="uf-btn">Close</button></form>
+    <form id="ufNewForm">
+      <label for="ufNewText">What would you like to know?</label>
+      <textarea id="ufNewText" rows="3" maxlength="600" required autofocus></textarea>
+      <button class="uf-btn uf-primary" type="submit">Teach me</button>
+    </form>
+    <p id="ufNewAnswer" role="status" aria-atomic="true"></p>
+  </dialog>
   <nav class="uf-tabs" id="ufTabs" aria-label="Choose an explainer"></nav>
   <p class="uf-share-note" id="ufLinkError" role="status" hidden></p>
 
@@ -55,6 +69,7 @@
     <div class="uf-head">
       <span class="uf-kind" id="ufKind"></span>
       <h1 class="uf-title" id="ufTitle"></h1>
+      <button class="uf-btn uf-ask-jump" id="ufAskJump" type="button">Write a question</button>
       <span class="uf-chapter" id="ufChapter"></span>
     </div>
 
@@ -77,9 +92,10 @@
 
     <form class="uf-ask" id="ufAsk">
       <label for="ufQ" class="uf-question-label">Your question for this step</label>
-      <input id="ufQ" type="text" maxlength="600" autocomplete="off" placeholder="Write a question to come back to">
-      <button class="uf-btn" id="ufAskBtn" type="submit" hidden>Ask Claude</button>
-      <span class="uf-question-status" id="ufQuestionStatus" role="status"></span>
+      <textarea id="ufQ" rows="2" maxlength="600" placeholder="Type your own question"></textarea>
+      <button class="uf-btn" id="ufAskBtn" type="submit" hidden>Ask</button>
+      <span class="uf-question-status" id="ufQuestionStatus" role="status" aria-atomic="true"></span>
+      <div class="uf-answer" id="ufQuestionAnswer" aria-live="polite" hidden></div>
     </form>
 
     <div class="uf-timeline" id="ufTimeline" role="group" aria-label="Chapters and steps"></div>
