@@ -3,8 +3,15 @@
   const byId = id => document.getElementById(id);
   const hostedPlayer = "https://trepp-labs.github.io/unfold/";
   const fragmentPrefix = "#unfold-v1=";
+  const shortPrefix = "#unfold-s1=";
+  const importPrefix = "#unfold-import=";
+  const desktopPlayer = "http://127.0.0.1:8820/";
+  const publishRoute = "/api/unfold-share";
   const linkLimit = 12000;
   const scriptLimit = 128 * 1024;
+  const shortScriptLimit = 1536 * 1024;
+  const storedLimit = 1600 * 1024;
+  const magic = new TextEncoder().encode("UFS1");
   // Version 40, byte mode, low error correction.
   const qrLinkLimit = 2953;
   let qrEncoder;
@@ -25,40 +32,111 @@
     return qrEncoder;
   }
 
-  async function shareCustom(lesson) {
-    const {title, kind, beats} = lesson;
-    const data = new TextEncoder().encode(JSON.stringify({title, kind, beats}));
-    if (data.length > scriptLimit) throw new RangeError();
-    const compressed = new Blob([data]).stream().pipeThrough(new CompressionStream("deflate"));
-    const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
-    const payload = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(""))
-      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    if (payload.length > linkLimit) throw new RangeError();
-    return hostedPlayer + fragmentPrefix + payload;
+  function isLocal() {
+    return /^(localhost|127(?:\.\d+){3}|\[::1\])$/i.test(location.hostname);
   }
 
-  U.isSharedLessonLink = hash => hash.startsWith(fragmentPrefix);
-  U.readSharedLesson = async hash => {
-    const payload = hash.slice(fragmentPrefix.length);
-    if (payload.length > linkLimit || !/^[A-Za-z0-9_-]+$/.test(payload)) throw new Error("Invalid link");
-    const input = Uint8Array.from(atob(payload.replace(/-/g, "+").replace(/_/g, "/")),
+  function base64url(bytes) {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 32768) {
+      text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    }
+    return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function fromBase64url(text) {
+    if (!/^[A-Za-z0-9_-]+$/.test(text)) throw new Error("Invalid link");
+    return Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")),
       character => character.charCodeAt(0));
-    const reader = new Blob([input]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
-    const decoder = new TextDecoder("utf-8", {fatal: true});
-    let size = 0, text = "";
+  }
+
+  async function compressLesson(lesson) {
+    const {title, kind, beats} = lesson;
+    const data = new TextEncoder().encode(JSON.stringify({title, kind, beats}));
+    if (data.length > shortScriptLimit) throw new RangeError();
+    const compressed = new Blob([data]).stream().pipeThrough(new CompressionStream("deflate"));
+    return {bytes: new Uint8Array(await new Response(compressed).arrayBuffer()), size: data.length};
+  }
+
+  async function readBytes(stream, limit) {
+    const reader = stream.getReader(), chunks = [];
+    let size = 0;
     try {
       while (true) {
         const {done, value} = await reader.read();
         if (done) break;
         size += value.length;
-        if (size > scriptLimit) throw new RangeError();
-        text += decoder.decode(value, {stream: true});
+        if (size > limit) throw new RangeError();
+        chunks.push(value);
       }
-      return JSON.parse(text + decoder.decode());
+      return new Uint8Array(await new Blob(chunks).arrayBuffer());
     } finally {
       await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
+  }
+
+  async function unpack(input, limit) {
+    const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream("deflate"));
+    const text = new TextDecoder("utf-8", {fatal: true}).decode(await readBytes(stream, limit));
+    return JSON.parse(text);
+  }
+
+  const storedUrl = id => hostedPlayer + "lessons/" + id + ".bin";
+  const checkedId = id => /^[A-Za-z0-9_-]{16}$/.test(id);
+
+  async function createShort(bytes) {
+    const keyData = crypto.getRandomValues(new Uint8Array(32));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await crypto.subtle.importKey("raw", keyData, "AES-GCM", false, ["encrypt"]);
+    const ciphertext = await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, bytes);
+    const response = await fetch(publishRoute, {
+      method: "POST", headers: {"Content-Type": "application/octet-stream"},
+      body: new Blob([magic, iv, ciphertext]),
+    });
+    const result = await response.json().catch(() => ({
+      error: "Start desktop Unfold with Open Unfold.command to create short links."
+    }));
+    if (!response.ok || !checkedId(result.id)) throw new Error(result.error || "Could not save the lesson.");
+    return {id: result.id, link: hostedPlayer + shortPrefix + result.id + "." + base64url(keyData)};
+  }
+
+  async function waitForPublished(id) {
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      try {
+        const response = await fetch(storedUrl(id) + "?ready=" + Date.now(), {
+          method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(5000)
+        });
+        if (response.ok) return;
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 5000));
+    }
+    throw new Error("GitHub Pages is still publishing. Use Check short link again in a moment.");
+  }
+
+  U.isSharedLessonLink = hash => hash.startsWith(fragmentPrefix) ||
+    hash.startsWith(shortPrefix) || (isLocal() && hash.startsWith(importPrefix));
+  U.readSharedLesson = async hash => {
+    if (hash.startsWith(shortPrefix)) {
+      const match = /^([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{43})$/.exec(hash.slice(shortPrefix.length));
+      if (!match) throw new Error("Invalid short link");
+      const response = await fetch(storedUrl(match[1]), {
+        credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) throw new Error("Lesson unavailable");
+      const bytes = await readBytes(response.body, storedLimit);
+      if (bytes.length <= 32 || !magic.every((byte, index) => byte === bytes[index])) {
+        throw new Error("Invalid encrypted lesson");
+      }
+      const key = await crypto.subtle.importKey("raw", fromBase64url(match[2]), "AES-GCM", false, ["decrypt"]);
+      const input = await crypto.subtle.decrypt({name: "AES-GCM", iv: bytes.slice(4, 16)}, key, bytes.slice(16));
+      return unpack(input, shortScriptLimit);
+    }
+    const desktop = isLocal() && hash.startsWith(importPrefix);
+    const payload = hash.slice(desktop ? importPrefix.length : fragmentPrefix.length);
+    if (payload.length > (desktop ? Math.ceil(storedLimit * 4 / 3) : linkLimit)) throw new Error("Invalid link");
+    return unpack(fromBase64url(payload), desktop ? shortScriptLimit : scriptLimit);
   };
 
   function notes(lesson) {
@@ -102,14 +180,19 @@
     const note = byId("ufShareNote"), manualLink = byId("ufManualLink");
     const qrPanel = byId("ufLessonQr"), qrImage = byId("ufLessonQrImage");
     const qrDownload = byId("ufLessonQrDownload"), qrStatus = byId("ufLessonQrStatus");
-    let preparedLink = "", opening = 0;
-    qrPanel.ontoggle = async () => {
-      if (!dialog.open || !qrPanel.open || !preparedLink || !qrImage.hidden) return;
+    const create = byId("ufCreateShort"), openDesktop = byId("ufOpenDesktop");
+    const shortNote = byId("ufShortNote"), shortLinks = new WeakMap();
+    let preparedLink = "", preparedBytes, opening = 0;
+    async function showQr() {
+      if (!dialog.open || !qrPanel.open || !qrImage.hidden || create.disabled) return;
       const link = preparedLink, request = opening;
-      if (link.length > qrLinkLimit) {
-        qrStatus.textContent = "This lesson is too large for one QR code. Use Copy lesson link to share it.";
+      if (!link || link.length > qrLinkLimit) {
+        qrStatus.textContent = "This lesson is too large for one QR code.";
+        create.hidden = shortNote.hidden = !isLocal() || !preparedBytes;
+        openDesktop.hidden = isLocal() || !preparedBytes;
         return;
       }
+      create.hidden = shortNote.hidden = openDesktop.hidden = true;
       qrStatus.textContent = "Making the QR code…";
       try {
         const encoder = await getQrEncoder();
@@ -123,7 +206,8 @@
       } catch {
         if (request === opening) qrStatus.textContent = "The QR code couldn’t load. Use Copy lesson link.";
       }
-    };
+    }
+    qrPanel.ontoggle = showQr;
     function printNotes() {
       printArea.replaceChildren(...notes(currentLesson()).map(
         ([tag, value]) => U.util.el(tag, null, value)
@@ -163,31 +247,71 @@
       const request = ++opening;
       status.textContent = "";
       manualLink.hidden = true;
+      preparedBytes = null;
+      create.disabled = false;
+      create.hidden = shortNote.hidden = openDesktop.hidden = true;
+      create.textContent = "Create short link";
       qrPanel.open = false;
       qrImage.hidden = qrDownload.hidden = true;
       qrImage.removeAttribute("src");
       qrDownload.removeAttribute("href");
       qrStatus.textContent = "";
       const lesson = currentLesson(), custom = currentIndex() >= U.demos.length;
-      preparedLink = custom ? "" : demoLink();
-      copyLink.disabled = custom;
-      qrPanel.hidden = custom;
+      const existingShort = lesson.shared && location.hash.startsWith(shortPrefix);
+      preparedLink = existingShort ? hostedPlayer + location.hash : custom ? "" : demoLink();
+      copyLink.disabled = !preparedLink;
+      qrPanel.hidden = !preparedLink;
       note.textContent = custom ? "The link includes this lesson’s text and code." : "";
       emailDraft(lesson, preparedLink);
       dialog.showModal();
-      if (!custom) return;
+      if (!custom || existingShort) return;
       try {
-        const link = await shareCustom(lesson);
+        const {bytes, size} = await compressLesson(lesson);
+        const payload = base64url(bytes);
         if (request !== opening || !dialog.open) return;
-        preparedLink = link;
-        copyLink.disabled = false;
+        preparedBytes = bytes;
+        const saved = shortLinks.get(lesson);
+        preparedLink = saved?.ready ? saved.link :
+          size <= scriptLimit && payload.length <= linkLimit ? hostedPlayer + fragmentPrefix + payload : "";
+        if (!isLocal()) openDesktop.href = desktopPlayer + importPrefix + payload;
+        if (saved && !saved.ready) create.textContent = "Check short link again";
+        copyLink.disabled = !preparedLink;
         qrPanel.hidden = false;
-        emailDraft(lesson, link);
+        if (!preparedLink) note.textContent = "Use a short link or download the lesson notes.";
+        emailDraft(lesson, preparedLink);
       } catch (error) {
         if (request !== opening || !dialog.open) return;
         note.textContent = error instanceof RangeError ?
           "This lesson is too large for a link. Download Markdown or save a PDF." :
           "A share link is unavailable here. Download Markdown or save a PDF.";
+      }
+    };
+    create.onclick = async () => {
+      const lesson = currentLesson(), bytes = preparedBytes, request = opening;
+      if (!bytes || !isLocal()) return;
+      create.disabled = true;
+      try {
+        let entry = shortLinks.get(lesson);
+        if (!entry) {
+          qrStatus.textContent = "Saving the encrypted lesson…";
+          entry = await createShort(bytes);
+          shortLinks.set(lesson, entry);
+        }
+        if (request === opening) qrStatus.textContent = "Waiting for the link to go live…";
+        await waitForPublished(entry.id);
+        entry.ready = true;
+        if (request !== opening || !dialog.open) return;
+        preparedLink = entry.link;
+        copyLink.disabled = false;
+        create.disabled = false;
+        note.textContent = "Anyone with the short link can open this lesson.";
+        emailDraft(lesson, entry.link);
+        showQr();
+      } catch (error) {
+        if (request !== opening) return;
+        create.disabled = false;
+        if (shortLinks.has(lesson)) create.textContent = "Check short link again";
+        qrStatus.textContent = error.message;
       }
     };
     byId("ufDownloadNotes").onclick = () => {

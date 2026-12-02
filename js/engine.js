@@ -121,6 +121,31 @@ ${material.trim().slice(0, 12000)}`;
 
   const script = () => scripts[cur];
   const beats = () => script().beats;
+  const question = $("ufQ"), questionStatus = $("ufQuestionStatus");
+  const questionKeys = new WeakMap();
+  let currentQuestionKey = "";
+  function showQuestion() {
+    const lesson = script();
+    if (!questionKeys.has(lesson)) {
+      questionKeys.set(lesson, "unfold.v2.question." + JSON.stringify([
+        lesson.kind, lesson.title, lesson.beats.map(beat => beat.say)
+      ]));
+    }
+    const key = questionKeys.get(lesson) + "." + Math.max(0, idx);
+    if (key === currentQuestionKey) return;
+    currentQuestionKey = key;
+    try { question.value = localStorage.getItem(key) || ""; } catch { question.value = ""; }
+    questionStatus.textContent = question.value ? "Saved on this device." : "";
+  }
+  question.addEventListener("focus", () => playing ? pause() : quiet());
+  question.addEventListener("input", () => {
+    try {
+      if (question.value) localStorage.setItem(currentQuestionKey, question.value);
+      else localStorage.removeItem(currentQuestionKey);
+      questionStatus.textContent = question.value ? "Saved on this device." : "";
+    } catch { questionStatus.textContent = "Could not save this question."; }
+  });
+  $("ufAsk").addEventListener("submit", event => event.preventDefault());
   const isCode = s => s.beats.some(b => (b.do || []).some(a => a.edit));
   const kindKey = k => { k = String(k || "").toLowerCase();
     if (/bug|code|error|js|python|program/.test(k)) return "bug"; if (/math/.test(k)) return "maths";
@@ -392,7 +417,7 @@ ${material.trim().slice(0, 12000)}`;
     $("ufHint").textContent = playing ? "" : script().shared && code ? "Shared lesson. Code is read-only." :
       fresh ? "Press Play, or pick a step on the timeline." :
       code ? "Paused. Edit the code and press Run" + (sample ? ", or ask a question." : ".") : "Paused." + (sample ? " Ask a question about this step." : " Step with the arrow keys.");
-    $("ufQ").placeholder = code ? "Change the code above, then ask what happens." : "Ask anything about this step.";
+    showQuestion();
   }
   function tabs() {
     const t = $("ufTabs"); t.textContent = "";
@@ -466,7 +491,7 @@ ${material.trim().slice(0, 12000)}`;
     }).catch(() => {});
     try { sample = await window.claude.use("sample"); } catch (e) {}
     if (!sample) return;
-    $("ufMake").hidden = false; $("ufAsk").hidden = false; ui();
+    $("ufMake").hidden = false; $("ufAskBtn").hidden = false; ui();
 
     $("ufAsk").addEventListener("submit", async ev => {
       ev.preventDefault();
@@ -483,7 +508,6 @@ ${material.trim().slice(0, 12000)}`;
       try {
         const out = await sample(input, {cache: false, onText: ({text}) => { body.textContent = text; }});
         body.textContent = out.text || "No answer came back.";
-        $("ufQ").value = "";
         if (out.text) speak(out.text.slice(0, 1500), null);
       } catch (e) {
         body.textContent = e && e.code === "rate_limited" ? "Claude is busy right now. Wait a minute, then ask again." : "The answer did not arrive. Ask again.";

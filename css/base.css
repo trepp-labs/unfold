@@ -236,7 +236,11 @@ body{
 .uf-w-current{color:var(--ink);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:.18em}
 
 /* ---------- ask ---------- */
-.uf-ask{display:flex;gap:8px;padding:0 20px 14px}
+.uf-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;padding:0 20px 14px}
+.uf-question-label,.uf-question-status{grid-column:1/-1;color:var(--soft);font-size:13px}
+.uf-question-label{font-weight:600}
+.uf-question-status:empty{display:none}
+.uf-ask:has(#ufAskBtn[hidden]) input{grid-column:1/-1}
 .uf-ask input{
   flex:1 1 auto;min-width:0;height:40px;padding:0 13px;
   background:var(--stage);color:var(--ink);

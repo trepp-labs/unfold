@@ -75,10 +75,11 @@
       </button>
     </div>
 
-    <form class="uf-ask" id="ufAsk" hidden>
-      <label for="ufQ" class="uf-sr">Question about this step</label>
-      <input id="ufQ" type="text" autocomplete="off" placeholder="Paused? Change the code or the text above, then ask what happens.">
-      <button class="uf-btn" id="ufAskBtn" type="submit">Ask</button>
+    <form class="uf-ask" id="ufAsk">
+      <label for="ufQ" class="uf-question-label">Your question for this step</label>
+      <input id="ufQ" type="text" maxlength="600" autocomplete="off" placeholder="Write a question to come back to">
+      <button class="uf-btn" id="ufAskBtn" type="submit" hidden>Ask Claude</button>
+      <span class="uf-question-status" id="ufQuestionStatus" role="status"></span>
     </form>
 
     <div class="uf-timeline" id="ufTimeline" role="group" aria-label="Chapters and steps"></div>
@@ -159,6 +160,9 @@
     <details class="uf-app-access uf-lesson-qr" id="ufLessonQr">
       <summary>Scan lesson QR code</summary>
       <p class="uf-share-note" id="ufLessonQrStatus" role="status"></p>
+      <p class="uf-share-note" id="ufShortNote" hidden>Creating a short link publishes an encrypted copy. Anyone with the link can open it.</p>
+      <button class="uf-btn" type="button" id="ufCreateShort" hidden>Create short link</button>
+      <a id="ufOpenDesktop" target="_blank" rel="noopener" hidden>Open in desktop Unfold to create a short link</a>
       <img id="ufLessonQrImage" width="300" height="300" alt="Scan to open this lesson" hidden>
       <a id="ufLessonQrDownload" download="unfold-lesson-qr.gif" hidden>Download QR code</a>
     </details>
