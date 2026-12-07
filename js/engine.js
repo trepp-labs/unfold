@@ -203,7 +203,9 @@ ${material.trim().slice(0, 12000)}`;
     askJump.textContent = reply?.answered ? "View answer" : sample || desktopAnswers ? "Ask a question" : "Write a question";
     const help = $("ufQuestionHelp");
     help.hidden = $("ufHandoff").hidden = !!(sample || desktopAnswers);
-    help.textContent = script().localPreview ?
+    help.textContent = !loopback ?
+      "Write or copy your question. This site does not answer questions." :
+      script().localPreview ?
       "Copy your question to use with this copy of Unfold, opened from its Mac launcher." :
       desktopBuildState === "local-unavailable" ?
         "You can write or copy a question here. Answering needs Claude Code on this Mac." :
@@ -213,15 +215,21 @@ ${material.trim().slice(0, 12000)}`;
     else question.setAttribute("aria-describedby", help.id);
     updateHandoff();
   }
-  /* Hosted player: hand the step and its draft to desktop Unfold, which can answer. */
+  /* Local player: hand the step and its draft to desktop Unfold. */
   const lessonPayloads = new WeakMap();
   function updateHandoff() {
+    const link = $("ufQuestionDesktop");
+    if (!loopback) {
+      link.hidden = true;
+      link.removeAttribute("href");
+      return;
+    }
     if ($("ufHandoff").hidden) return;
     const lesson = script(), url = new URL("http://127.0.0.1:8820/");
     if (cur < U.builtinLessons.length) url.searchParams.set("lesson", String(cur + 1));
     url.searchParams.set("step", String(Math.max(0, idx) + 1));
     if (question.value.trim()) url.searchParams.set("question", question.value);
-    const link = $("ufQuestionDesktop"), payload = lessonPayloads.get(lesson);
+    const payload = lessonPayloads.get(lesson);
     link.hidden = !!lesson.localPreview || desktopBuildState === "local-unavailable" || payload === "";
     if (link.hidden) { link.removeAttribute("href"); return; }
     if (cur >= U.builtinLessons.length) {

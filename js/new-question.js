@@ -5,6 +5,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
   const count = byId("ufNewCount"), wait = byId("ufNewWait");
   const button = form.querySelector("button");
   const theme = byId("ufTheme");
+  const loopback = /^(localhost|127(?:\.\d+){3})$/i.test(location.hostname);
   // Desktop Unfold takes up to 14,000 characters of prompt; the rest of it is the lesson format.
   const prompt = window.Unfold.generation.prompt;
   field.maxLength = 14000 - prompt("").length;
@@ -43,6 +44,8 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
       answer.textContent = "Checking whether this computer can build a lesson…";
     } else if (state === "local-unavailable") {
       answer.textContent = "Lesson building needs Claude Code on this Mac. You can still play the built-in lessons.";
+    } else if (!loopback) {
+      answer.textContent = "This site can’t build new lessons. You can still write and copy a question in the player.";
     } else {
       answer.replaceChildren("To build a lesson, start Unfold on this computer, then ");
       const link = document.createElement("a");

@@ -5,7 +5,6 @@
   const fragmentPrefix = "#unfold-v1=";
   const shortPrefix = "#unfold-s1=";
   const importPrefix = "#unfold-import=";
-  const desktopPlayer = "http://127.0.0.1:8820/";
   const publishRoute = "/api/unfold-share";
   const linkLimit = 12000;
   const scriptLimit = 128 * 1024;
@@ -210,7 +209,7 @@
     const note = byId("ufShareNote"), manualLink = byId("ufManualLink");
     const qrPanel = byId("ufLessonQr"), qrImage = byId("ufLessonQrImage");
     const qrDownload = byId("ufLessonQrDownload"), qrStatus = byId("ufLessonQrStatus");
-    const create = byId("ufCreateShort"), openDesktop = byId("ufOpenDesktop");
+    const create = byId("ufCreateShort");
     const shortNote = byId("ufShortNote"), shortLinks = new WeakMap();
     let preparedLink = "", preparedBytes, opening = 0;
     async function showQr() {
@@ -218,7 +217,7 @@
       const link = preparedLink, request = opening;
       if (!link || link.length > qrLinkLimit) {
         qrStatus.textContent = "This lesson is too large for one QR code." +
-          (preparedBytes ? " Use " + (isLocal() ? "Create short link" : "Open in desktop Unfold") + " above." : "");
+          (preparedBytes && isLocal() ? " Use Create short link above." : " Download the lesson notes instead.");
         return;
       }
       qrStatus.textContent = "Making the QR code…";
@@ -240,7 +239,6 @@
     function showShort() {
       const needed = !!preparedBytes && (!preparedLink || preparedLink.length > qrLinkLimit);
       create.hidden = shortNote.hidden = !needed || !isLocal();
-      openDesktop.hidden = !needed || isLocal();
     }
     function printNotes() {
       printArea.replaceChildren(...notes(currentLesson()).map(
@@ -283,7 +281,7 @@
       manualLink.hidden = true;
       preparedBytes = null;
       create.disabled = false;
-      create.hidden = shortNote.hidden = openDesktop.hidden = true;
+      create.hidden = shortNote.hidden = true;
       create.textContent = "Create short link";
       qrPanel.open = false;
       qrImage.hidden = qrDownload.hidden = true;
@@ -309,11 +307,10 @@
         const saved = shortLinks.get(lesson);
         preparedLink = saved?.ready ? saved.link :
           size <= scriptLimit && payload.length <= linkLimit ? hostedPlayer + fragmentPrefix + payload : "";
-        if (!isLocal()) openDesktop.href = desktopPlayer + importPrefix + payload;
         if (saved && !saved.ready) create.textContent = "Check short link again";
         copyLink.disabled = !preparedLink;
         qrPanel.hidden = false;
-        if (!preparedLink) note.textContent = "Use a short link or download the lesson notes.";
+        if (!preparedLink) note.textContent = isLocal() ? "Use a short link or download the lesson notes." : "Download the lesson notes to share this lesson.";
         showShort();
         emailDraft(lesson, preparedLink);
       } catch (error) {
