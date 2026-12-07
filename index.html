@@ -1,7 +1,6 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-unfold-surface="static">
 <head>
-<meta name="robots" content="noindex">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unfold Explainer Player</title>
@@ -28,6 +27,9 @@
 <script defer src="js/core.js"></script>
 <script defer src="js/blocks-text.js"></script>
 <script defer src="js/blocks-visual.js"></script>
+<script defer src="js/blocks-branch.js"></script>
+<script defer src="js/blocks-diagram.js"></script>
+<script defer src="js/blocks-chart.js"></script>
 <script defer src="js/editor.js"></script>
 <script defer src="js/demo-bug.js"></script>
 <script defer src="js/demo-maths.js"></script>
@@ -36,6 +38,7 @@
 <script defer src="audio/demo-narration.js"></script>
 <script defer src="js/share.js"></script>
 <script defer src="js/new-question.js"></script>
+<script defer src="js/demo-star.js"></script>
 <script defer src="js/engine.js"></script>
 </head>
 <body>
@@ -50,17 +53,23 @@
   </header>
 
   <div class="uf-workspace-controls">
-    <button class="uf-btn uf-primary" id="ufNewQuestion" type="button" aria-haspopup="dialog">Ask a new question</button>
-    <label>Theme <select id="ufTheme" aria-label="Theme"><option value="original">Original</option><option value="oxblood">Oxblood steel</option><option value="blueprint">Blueprint</option></select></label>
+    <button class="uf-btn uf-primary" id="ufNewQuestion" type="button" aria-haspopup="dialog">Build a lesson</button>
+    <label><span class="uf-theme-label">Theme</span> <select id="ufTheme" aria-label="Theme"><option value="original">Original</option><option value="oxblood">Oxblood steel</option><option value="blueprint">Blueprint</option></select></label>
+  </div>
+  <div class="uf-continue" id="ufContinue" hidden>
+    <button class="uf-btn" id="ufContinueBtn" type="button">Continue where you left off</button>
+    <span id="ufContinuePlace"></span>
   </div>
   <dialog class="uf-share" id="ufNewDialog" aria-labelledby="ufNewTitle">
-    <form method="dialog" class="uf-share-header"><h2 id="ufNewTitle">Ask a new question</h2><button class="uf-btn">Close</button></form>
+    <form method="dialog" class="uf-share-header"><h2 id="ufNewTitle">Build a lesson</h2><button class="uf-btn">Close</button></form>
     <form id="ufNewForm">
       <label for="ufNewText">What would you like to know?</label>
-      <textarea id="ufNewText" rows="3" maxlength="600" required autofocus></textarea>
-      <button class="uf-btn uf-primary" type="submit">Teach me</button>
+      <textarea id="ufNewText" rows="5" required autofocus aria-describedby="ufNewCount"></textarea>
+      <span class="uf-share-note" id="ufNewCount" hidden></span>
+      <button class="uf-btn uf-primary" type="submit">Build lesson</button>
     </form>
     <p id="ufNewAnswer" role="status" aria-atomic="true"></p>
+    <p class="uf-share-note" id="ufNewWait" hidden></p>
   </dialog>
   <nav class="uf-tabs" id="ufTabs" aria-label="Choose an explainer"></nav>
   <p class="uf-share-note" id="ufLinkError" role="status" hidden></p>
@@ -68,7 +77,7 @@
   <section class="uf-player" id="ufPlayer" data-kind="bug" data-layout="code" data-state="paused" aria-label="Explainer player">
     <div class="uf-head">
       <span class="uf-kind" id="ufKind"></span>
-      <h1 class="uf-title" id="ufTitle"></h1>
+      <h1 class="uf-title" id="ufTitle" tabindex="-1"></h1>
       <button class="uf-btn uf-ask-jump" id="ufAskJump" type="button">Write a question</button>
       <span class="uf-chapter" id="ufChapter"></span>
     </div>
@@ -90,14 +99,6 @@
       </button>
     </div>
 
-    <form class="uf-ask" id="ufAsk">
-      <label for="ufQ" class="uf-question-label">Your question for this step</label>
-      <textarea id="ufQ" rows="2" maxlength="600" placeholder="Type your own question"></textarea>
-      <button class="uf-btn" id="ufAskBtn" type="submit" hidden>Ask</button>
-      <span class="uf-question-status" id="ufQuestionStatus" role="status" aria-atomic="true"></span>
-      <div class="uf-answer" id="ufQuestionAnswer" aria-live="polite" hidden></div>
-    </form>
-
     <div class="uf-timeline" id="ufTimeline" role="group" aria-label="Chapters and steps"></div>
 
     <div class="uf-bar">
@@ -109,14 +110,50 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <span class="uf-hint" id="ufHint"></span>
+      <button class="uf-btn uf-next-lesson" id="ufNextLesson" type="button" hidden></button>
       <span class="uf-spacer"></span>
-      <button class="uf-btn" id="ufSpeed" type="button" aria-label="Playback speed" title="Speed changes take effect on the next step">1×</button>
+      <button class="uf-btn" id="ufSpeed" type="button" aria-label="Playback speed 1×" title="Speed changes take effect on the next step">1×</button>
       <button class="uf-btn" id="ufVoice" type="button" aria-label="Voice" aria-pressed="false" hidden>Voice off</button>
       <button class="uf-btn" id="ufShare" type="button" aria-haspopup="dialog">Share</button>
       <button class="uf-btn uf-icon" id="ufFull" type="button" aria-label="Full screen">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
       </button>
     </div>
+
+    <details class="uf-checkpoint uf-prediction" id="ufSunlightPrediction" hidden>
+      <summary>Predict what happens next</summary>
+      <p>What happens to hot plasma as it approaches the Sun’s surface?</p>
+      <div class="uf-checkpoint-options">
+        <button class="uf-btn" type="button" data-prediction="rise">It rises, cools, then sinks</button>
+        <button class="uf-btn" type="button" data-prediction="still">It stays in place</button>
+      </div>
+      <p id="ufSunlightPredictionFeedback" role="status" aria-atomic="true"></p>
+    </details>
+    <fieldset class="uf-checkpoint" id="ufSunlightCheck" hidden>
+      <legend>Check your understanding</legend>
+      <p>Which process carries energy outward in the Sun’s convection zone?</p>
+      <div class="uf-checkpoint-options">
+        <button class="uf-btn" type="button" data-choice="plasma">Moving plasma</button>
+        <button class="uf-btn" type="button" data-choice="radiation">Radiation between particles</button>
+        <button class="uf-btn" type="button" data-choice="fusion">Hydrogen nuclei fusing</button>
+      </div>
+      <p id="ufSunlightFeedback" role="status" aria-atomic="true"></p>
+      <button class="uf-btn" id="ufRevisitConvection" type="button">Revisit convection</button>
+    </fieldset>
+
+    <form class="uf-ask" id="ufAsk">
+      <label for="ufQ" class="uf-question-label">Your question for this step</label>
+      <p class="uf-share-note" id="ufQuestionHelp">Questions stay in this browser. Desktop Unfold can answer them.</p>
+      <div class="uf-handoff" id="ufHandoff">
+        <a class="uf-btn" id="ufQuestionDesktop" target="_blank" rel="noopener">Open this step in desktop Unfold</a>
+        <button class="uf-btn" id="ufCopyQuestion" type="button">Copy question</button>
+      </div>
+      <button class="uf-btn uf-suggested-question" id="ufSuggestedQuestion" type="button" hidden></button>
+      <textarea id="ufQ" rows="2" maxlength="600" placeholder="Type your own question" aria-describedby="ufQuestionHelp"></textarea>
+      <button class="uf-btn" id="ufAskBtn" type="submit" hidden>Ask</button>
+      <span class="uf-question-status" id="ufQuestionStatus" role="status" aria-atomic="true"></span>
+      <div class="uf-answer" id="ufQuestionAnswer" aria-live="polite" hidden></div>
+    </form>
   </section>
 
   <section class="uf-make" id="ufMake" hidden>
@@ -158,27 +195,32 @@
       </section>
     </div>
   </details>
-  <dialog class="uf-share" id="ufShareDialog" aria-labelledby="ufShareTitle">
+  <dialog class="uf-share" id="ufShareDialog" aria-labelledby="ufShareTitle" aria-describedby="ufShareLesson">
     <form method="dialog" class="uf-share-header">
       <h2 id="ufShareTitle">Share lesson</h2>
       <button class="uf-btn" type="submit" autofocus>Close</button>
     </form>
+    <p class="uf-share-lesson" id="ufShareLesson"></p>
     <div class="uf-share-options">
-      <button class="uf-btn" type="button" id="ufDownloadNotes">Download Markdown</button>
-      <button class="uf-btn" type="button" id="ufPrintNotes">Print / Save as PDF</button>
-      <button class="uf-btn" type="button" id="ufCopyLink">Copy lesson link</button>
+      <div class="uf-share-link">
+        <button class="uf-btn uf-primary" type="button" id="ufCopyLink">Copy lesson link</button>
+        <button class="uf-btn" type="button" id="ufCreateShort" hidden>Create short link</button>
+        <a class="uf-btn" id="ufOpenDesktop" target="_blank" rel="noopener" hidden>Open in desktop Unfold to create a short link</a>
+      </div>
+      <p class="uf-share-note" id="ufShareNote"></p>
+      <p class="uf-share-note" id="ufShortNote" hidden>Creating a short link publishes an encrypted copy. Anyone with the link can open it.</p>
       <a class="uf-btn" id="ufEmailNotes">Open email draft</a>
-      <button class="uf-btn" type="button" id="ufCopy">Copy script JSON</button>
+      <div class="uf-share-files" role="group" aria-label="Lesson notes">
+        <button class="uf-btn" type="button" id="ufDownloadNotes">Download Markdown</button>
+        <button class="uf-btn" type="button" id="ufPrintNotes">Print / Save as PDF</button>
+      </div>
+      <button class="uf-btn uf-quiet" type="button" id="ufCopy">Copy script JSON</button>
     </div>
     <input class="uf-share-input" id="ufManualLink" type="url" aria-label="Lesson link" readonly hidden>
-    <p class="uf-share-note" id="ufShareNote"></p>
     <p class="uf-share-status" id="ufShareStatus" role="status"></p>
     <details class="uf-app-access uf-lesson-qr" id="ufLessonQr">
       <summary>Scan lesson QR code</summary>
       <p class="uf-share-note" id="ufLessonQrStatus" role="status"></p>
-      <p class="uf-share-note" id="ufShortNote" hidden>Creating a short link publishes an encrypted copy. Anyone with the link can open it.</p>
-      <button class="uf-btn" type="button" id="ufCreateShort" hidden>Create short link</button>
-      <a id="ufOpenDesktop" target="_blank" rel="noopener" hidden>Open in desktop Unfold to create a short link</a>
       <img id="ufLessonQrImage" width="300" height="300" alt="Scan to open this lesson" hidden>
       <a id="ufLessonQrDownload" download="unfold-lesson-qr.gif" hidden>Download QR code</a>
     </details>

@@ -117,6 +117,7 @@
 
   U.isSharedLessonLink = hash => hash.startsWith(fragmentPrefix) ||
     hash.startsWith(shortPrefix) || (isLocal() && hash.startsWith(importPrefix));
+  U.lessonPayload = async lesson => base64url((await compressLesson(lesson)).bytes);
   U.readSharedLesson = async hash => {
     if (hash.startsWith(shortPrefix)) {
       const match = /^([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{43})$/.exec(hash.slice(shortPrefix.length));
@@ -154,13 +155,42 @@
         }
         if (block?.type === "flow") rows.push(["p", block.nodes.join(" → ")]);
         if (block?.type === "nest") rows.push(["p", block.layers.join(" → ")]);
+        if (block?.type === "branch") {
+          const labels = new Map(block.nodes.map(({id, label}) => [id, label]));
+          rows.push(["h4", "Decision paths"]);
+          for (const {from, to, label} of block.edges) {
+            const condition = label ? ` (${label})` : "";
+            rows.push(["p", `${labels.get(from)} → ${labels.get(to)}${condition}`]);
+          }
+          const connected = new Set(block.edges.flatMap(({from, to}) => [from, to]));
+          for (const [id, label] of labels) {
+            if (!connected.has(id)) rows.push(["p", label]);
+          }
+          if (block.hot) rows.push(["p", `Focus: ${labels.get(block.hot)}`]);
+        }
+        if (block?.type === "diagram") {
+          rows.push(["h4", block.title || "Diagram"]);
+          for (const {id, label, detail} of block.parts) {
+            const name = id === block.hot ? `${label} (focus)` : label;
+            rows.push(["p", [name, detail].filter(Boolean).join(" — ")]);
+          }
+        }
+        if (block?.type === "chart") {
+          rows.push(["h4", block.title || "Chart"]);
+          const unit = block.unit ? ` ${block.unit}` : "";
+          for (const {label, value} of block.items) rows.push(["p", `${label}: ${value}${unit}`]);
+        }
+        if (block?.type === "scene") {
+          rows.push(["h4", "Scene"], ["p", block.asset]);
+          if (block.caption) rows.push(["p", block.caption]);
+        }
       }
     });
     return rows;
   }
 
   function markdown(rows) {
-    const headings = {h1: "# ", h2: "## ", h3: "### "};
+    const headings = {h1: "# ", h2: "## ", h3: "### ", h4: "#### "};
     return rows.map(([tag, text]) => {
       if (tag === "pre") {
         const fence = String.fromCharCode(96).repeat(
@@ -187,12 +217,10 @@
       if (!dialog.open || !qrPanel.open || !qrImage.hidden || create.disabled) return;
       const link = preparedLink, request = opening;
       if (!link || link.length > qrLinkLimit) {
-        qrStatus.textContent = "This lesson is too large for one QR code.";
-        create.hidden = shortNote.hidden = !isLocal() || !preparedBytes;
-        openDesktop.hidden = isLocal() || !preparedBytes;
+        qrStatus.textContent = "This lesson is too large for one QR code." +
+          (preparedBytes ? " Use " + (isLocal() ? "Create short link" : "Open in desktop Unfold") + " above." : "");
         return;
       }
-      create.hidden = shortNote.hidden = openDesktop.hidden = true;
       qrStatus.textContent = "Making the QR code…";
       try {
         const encoder = await getQrEncoder();
@@ -208,6 +236,12 @@
       }
     }
     qrPanel.ontoggle = showQr;
+    // Offer a short link beside Copy lesson link when the direct link is missing or too long for a QR code.
+    function showShort() {
+      const needed = !!preparedBytes && (!preparedLink || preparedLink.length > qrLinkLimit);
+      create.hidden = shortNote.hidden = !needed || !isLocal();
+      openDesktop.hidden = !needed || isLocal();
+    }
     function printNotes() {
       printArea.replaceChildren(...notes(currentLesson()).map(
         ([tag, value]) => U.util.el(tag, null, value)
@@ -256,12 +290,14 @@
       qrImage.removeAttribute("src");
       qrDownload.removeAttribute("href");
       qrStatus.textContent = "";
-      const lesson = currentLesson(), custom = currentIndex() >= U.demos.length;
+      const lesson = currentLesson(), custom = currentIndex() >= U.builtinLessons.length;
+      byId("ufShareLesson").textContent = lesson.title;
       const existingShort = lesson.shared && location.hash.startsWith(shortPrefix);
-      preparedLink = existingShort ? hostedPlayer + location.hash : custom ? "" : demoLink();
+      preparedLink = lesson.localPreview ? "" : existingShort ? hostedPlayer + location.hash : custom ? "" : demoLink();
       copyLink.disabled = !preparedLink;
       qrPanel.hidden = !preparedLink;
-      note.textContent = custom ? "The link includes this lesson’s text and code." : "";
+      note.textContent = lesson.localPreview ? "This preview is available in this copy of Unfold. Download the notes to share the explanation." :
+        custom ? "The link includes this lesson’s text and code." : "";
       emailDraft(lesson, preparedLink);
       dialog.showModal();
       if (!custom || existingShort) return;
@@ -278,6 +314,7 @@
         copyLink.disabled = !preparedLink;
         qrPanel.hidden = false;
         if (!preparedLink) note.textContent = "Use a short link or download the lesson notes.";
+        showShort();
         emailDraft(lesson, preparedLink);
       } catch (error) {
         if (request !== opening || !dialog.open) return;
@@ -304,6 +341,9 @@
         preparedLink = entry.link;
         copyLink.disabled = false;
         create.disabled = false;
+        const focused = document.activeElement === create;
+        showShort();
+        if (focused) copyLink.focus();
         note.textContent = "Anyone with the short link can open this lesson.";
         emailDraft(lesson, entry.link);
         showQr();
