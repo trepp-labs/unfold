@@ -110,6 +110,13 @@
       .uf-diagram-part:has(.uf-diagram-jump) .uf-diagram-detail{grid-column:1/-1;padding:0 8px 6px;margin:0}
       .uf-diagram-interactive .uf-diagram-key{gap:4px}
       .uf-diagram-interactive .uf-diagram-pin[data-layer-index="0"]{left:50%;top:57%}
+      @media (pointer:coarse){
+        .uf-diagram-pin[data-layer-target]::after{
+          content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;
+          transform:translate(-50%,-50%);border-radius:50%
+        }
+        .uf-diagram-interactive .uf-diagram-key{position:relative;z-index:1}
+      }
       .uf-diagram-still .uf-diagram-part{transition:none}
       .uf-diagram-focus .uf-diagram-detail[hidden]{display:none}
       .uf-diagram-focus .uf-diagram-part{padding:3px 7px}
@@ -193,6 +200,16 @@
             connect(pin, id, "pin");
             pin.tabIndex = -1;
             pin.setAttribute("aria-label", "Jump to " + label);
+            // Touch hit areas overlap, so a tap goes to the pin whose centre is nearest.
+            pin.onclick = event => {
+              let target = pin, best = Infinity;
+              if (event.detail) sun.querySelectorAll(".uf-diagram-pin").forEach(other => {
+                const r = other.getBoundingClientRect();
+                const d = Math.hypot(event.clientX - r.x - r.width / 2, event.clientY - r.y - r.height / 2);
+                if (d < best) { best = d; target = other; }
+              });
+              jump(target.dataset.layerTarget, "pin");
+            };
           }
           sun.append(pin);
         });

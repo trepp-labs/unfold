@@ -17,6 +17,10 @@
   <img src=".github/readme/solar.png" alt="The clickable cutaway of a Sun-like star in the From fusion to sunlight lesson" width="90%">
 </p>
 
+<p align="center">
+  <a href="https://trepp-labs.github.io/unfold/?lesson=6&step=2"><b>▶ Open the clickable star cutaway</b></a>
+</p>
+
 ## What you can do
 
 - **Watch it build.** Narrated steps that write code, equations and diagrams as you go.
