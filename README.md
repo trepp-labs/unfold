@@ -13,15 +13,21 @@
   <img src=".github/readme/player.png" alt="The Unfold player showing the 'Why the cart total crashes' lesson" width="90%">
 </p>
 
+<p align="center">
+  <img src=".github/readme/solar.png" alt="The clickable cutaway of a Sun-like star in the From fusion to sunlight lesson" width="90%">
+</p>
+
 ## What you can do
 
 - **Watch it build.** Narrated steps that write code, equations and diagrams as you go.
 - **Touch everything.** Every code step is a sandbox: edit it, press Run, and see the console.
+- **Explore and predict.** Click through cutaway diagrams, make a prediction before the answer, and check what you remember.
+- **Pick up where you left off.** Unfold remembers your place in each lesson.
 - **Ask about the step you're on.** Write a question on any step. It's saved in your browser.
 - **Pick a look.** Three themes: Original, Oxblood steel and Blueprint.
 - **Share a lesson.** A link or a QR code opens the same lesson on another device.
 
-## Try the four demo lessons
+## Try the six demo lessons
 
 | Lesson | Subject |
 | --- | --- |
@@ -29,6 +35,8 @@
 | Solve a quadratic by factoring | Algebra, worked line by line |
 | A vinaigrette that holds | A dressing that doesn't split, step by step |
 | Who is telling *Frankenstein*? | The novel's three nested narrators |
+| How does a star shine? | Fusion in the core, with a prediction to make first |
+| From fusion to sunlight | A clickable cutaway of a Sun-like star |
 
 ## Run it locally
 
