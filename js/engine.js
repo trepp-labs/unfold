@@ -786,7 +786,7 @@ ${material.trim().slice(0, 12000)}`;
     showSpeed();
     if (settled) player.style.setProperty("--uf-rate", String(1 / speed));
   };
-  U.setupSharing(script, () => cur, () => playing ? pause() : quiet());
+  U.setupSharing(script, () => cur, () => playing ? pause() : quiet(), () => idx);
   $("ufFull").onclick = () => { try { (document.fullscreenElement ? document.exitFullscreen() : player.requestFullscreen()).catch(() => {}); } catch (e) {} };
   document.addEventListener("fullscreenchange", () => { if (editor) setTimeout(() => editor.refresh(), 60); });
   document.addEventListener("keydown", e => {

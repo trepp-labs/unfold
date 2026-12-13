@@ -80,6 +80,25 @@
       <span class="uf-share-note" id="ufNewCount" hidden></span>
       <button class="uf-btn uf-primary" type="submit">Build lesson</button>
     </form>
+    <div class="uf-new-web" id="ufNewWeb" hidden>
+      <div class="uf-new-step">
+        <label for="ufNewTopic">1. What would you like to know?</label>
+        <textarea id="ufNewTopic" rows="3" placeholder="e.g. Why does 0.1 + 0.2 not equal 0.3 in JavaScript?"></textarea>
+        <div class="uf-new-actions">
+          <button class="uf-btn" id="ufCopyPrompt" type="button">Copy prompt</button>
+          <span class="uf-share-note" id="ufCopyPromptStatus" role="status" aria-atomic="true"></span>
+        </div>
+        <textarea class="uf-new-fallback" id="ufPromptFallback" rows="3" readonly hidden aria-label="Generated prompt"></textarea>
+      </div>
+      <form class="uf-new-step" id="ufNewImportForm">
+        <label for="ufNewImport">2. Paste lesson JSON from Claude or ChatGPT</label>
+        <textarea id="ufNewImport" rows="5" placeholder='{"kind":"Idea","title":"...","beats":[...]}' spellcheck="false"></textarea>
+        <div class="uf-new-actions">
+          <button class="uf-btn uf-primary" id="ufImportPlay" type="submit">Import &amp; Play</button>
+        </div>
+        <p class="uf-share-note" id="ufImportStatus" role="status" aria-atomic="true"></p>
+      </form>
+    </div>
     <p id="ufNewAnswer" role="status" aria-atomic="true"></p>
     <p class="uf-share-note" id="ufNewWait" hidden></p>
   </dialog>
@@ -217,7 +236,6 @@
       <div class="uf-share-link">
         <button class="uf-btn uf-primary" type="button" id="ufCopyLink">Copy lesson link</button>
         <button class="uf-btn" type="button" id="ufCreateShort" hidden>Create short link</button>
-        <a class="uf-btn" id="ufOpenDesktop" target="_blank" rel="noopener" hidden>Open in desktop Unfold to create a short link</a>
       </div>
       <p class="uf-share-note" id="ufShareNote"></p>
       <p class="uf-share-note" id="ufShortNote" hidden>Creating a short link publishes an encrypted copy. Anyone with the link can open it.</p>

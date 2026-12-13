@@ -147,6 +147,45 @@
       for (const action of beat.do || []) {
         const block = action.show;
         if (action.edit) rows.push(["pre", action.edit.to]);
+        if (block?.type === "title") {
+          if (block.text) rows.push(["h4", block.text]);
+          if (block.sub) rows.push(["p", block.sub]);
+        }
+        if (block?.type === "text" && block.text) rows.push(["p", block.text]);
+        if (block?.type === "list") {
+          (block.items || []).forEach((item, itemIndex) => {
+            const lead = block.ordered ? `${itemIndex + 1}. ` : "• ";
+            const suffix = itemIndex === block.hot ? " (focus)" : "";
+            rows.push(["p", `${lead}${item}${suffix}`]);
+          });
+        }
+        if (block?.type === "chips") {
+          const items = (block.items || []).map((item, itemIndex) => itemIndex === block.hot ? `${item} (focus)` : item);
+          if (items.length) rows.push(["p", items.join(" · ")]);
+        }
+        if (block?.type === "callout" && block.text) {
+          const tones = {good: "Remember", warn: "Careful", bad: "Watch out"};
+          const label = tones[block.tone] || "Key idea";
+          rows.push(["p", `${label}: ${block.text}`]);
+        }
+        if (block?.type === "big" && block.value) {
+          rows.push(["p", [block.value, block.label].filter(Boolean).join(" — ")]);
+        }
+        if (block?.type === "quote" && block.text) {
+          rows.push(["blockquote", block.by ? `“${block.text}” — ${block.by}` : `“${block.text}”`]);
+        }
+        if (block?.type === "table") {
+          if (block.head?.length) rows.push(["h4", block.head.join(" | ")]);
+          (block.rows || []).forEach((cells, rowIndex) => {
+            const line = cells.join(" | ");
+            rows.push(["p", rowIndex === block.hot ? `${line} (focus)` : line]);
+          });
+        }
+        if (block?.type === "compare") {
+          const fmt = side => [side?.label, side?.text].filter(Boolean).join(": ");
+          const parts = [fmt(block.left), fmt(block.right)].filter(Boolean);
+          if (parts.length) rows.push([block.mono ? "pre" : "p", parts.join(block.mono ? "\n→\n" : " → ")]);
+        }
         if (block?.type === "snippet") rows.push(["pre", block.lines.join("\n")]);
         if (block?.type === "math") {
           rows.push(["pre", block.lines.map(line => typeof line === "string" ? line :
@@ -189,7 +228,7 @@
   }
 
   function markdown(rows) {
-    const headings = {h1: "# ", h2: "## ", h3: "### ", h4: "#### "};
+    const headings = {h1: "# ", h2: "## ", h3: "### ", h4: "#### ", blockquote: "> "};
     return rows.map(([tag, text]) => {
       if (tag === "pre") {
         const fence = String.fromCharCode(96).repeat(
@@ -203,7 +242,9 @@
     }).join("\n\n") + "\n";
   }
 
-  U.setupSharing = (currentLesson, currentIndex, pauseSound) => {
+  U.share = {notes, markdown};
+
+  U.setupSharing = (currentLesson, currentIndex, pauseSound, currentStep) => {
     const dialog = byId("ufShareDialog"), status = byId("ufShareStatus");
     const printArea = byId("ufPrintLesson"), copyLink = byId("ufCopyLink");
     const note = byId("ufShareNote"), manualLink = byId("ufManualLink");
@@ -250,8 +291,11 @@
         /^(localhost|127(?:\.\d+){3}|\[::1\])$/i.test(location.hostname);
       const url = new URL(local ? hostedPlayer : location.origin + location.pathname);
       url.searchParams.set("lesson", String(currentIndex() + 1));
+      const step = typeof currentStep === "function" ? currentStep() : 0;
+      if (Number.isInteger(step) && step > 0) url.searchParams.set("step", String(step + 1));
       return url.href;
     }
+    U.share.demoLink = demoLink;
     async function copy(text, message, exposeLink = false) {
       try {
         await navigator.clipboard.writeText(text);

@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run headless smoke tests & capture visual proof
+        run: node tests/smoke.mjs --screenshots .proofstage/artifacts
+
+      - name: Upload visual proof screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unfold-visual-proof
+          path: .proofstage/artifacts/
+          if-no-files-found: ignore

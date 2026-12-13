@@ -574,10 +574,18 @@ body{
   .uf-tip,.uf-seg:hover .uf-tip,.uf-seg:focus-visible .uf-tip{transform:none}
 }
 
-#ufNewForm{display:grid;gap:10px}
-#ufNewText{box-sizing:border-box;width:100%;resize:vertical;padding:10px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:8px;font:inherit}
-#ufNewAnswer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+#ufNewDialog{width:min(520px,calc(100% - 24px))}
+#ufNewForm,.uf-new-web,.uf-new-step{display:grid;gap:10px}
+.uf-new-web{gap:16px}
+.uf-new-step + .uf-new-step{padding-top:14px;border-top:1px solid var(--rule)}
+.uf-new-step label{font-size:14px;font-weight:600;color:var(--ink)}
+.uf-new-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.uf-new-actions .uf-share-note{margin:0;flex:1 1 180px}
+#ufNewText,#ufNewTopic,#ufNewImport,.uf-new-fallback{box-sizing:border-box;width:100%;resize:vertical;padding:10px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:8px;font:inherit}
+#ufNewImport,.uf-new-fallback{font-family:var(--mono);font-size:13px;line-height:1.45}
+#ufNewAnswer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin:12px 0 0;color:var(--soft);font-size:13.5px}
 #ufNewAnswer:empty{display:none}
+#ufNewAnswer a{color:var(--accent)}
 
 .uf-workspace-controls,.uf-workspace-controls label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .uf-workspace-controls{justify-content:space-between}
