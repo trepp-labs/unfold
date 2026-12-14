@@ -51,6 +51,11 @@ function startServer() {
         res.end("Bad Request");
         return;
       }
+      if (urlPath.includes("\0")) {
+        res.writeHead(400);
+        res.end("Bad Request");
+        return;
+      }
       if (urlPath === "/p1-probe") {
         probeHits.push({ method: req.method, url: req.url });
         res.writeHead(200, { "Content-Type": "text/plain" });
@@ -522,12 +527,8 @@ async function run() {
       const consoleBeforeManualRun = document.querySelector(".uf-ed-out")?.textContent || "";
       const savedMine = JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]");
       const anyPersistedRun = savedMine.some(s => (s.beats || []).some(b => (b.do || []).some(a => a.run != null)));
-
-      // Even if user explicitly clicks Run, non-configurable worker locks block delete self.fetch + fetch()
-      const runBtn = document.querySelector(".uf-ed-run");
-      if (runBtn) runBtn.click();
-      await new Promise(r => setTimeout(r, 350));
-      const consoleAfterManualRun = document.querySelector(".uf-ed-out")?.textContent || "";
+      const importedSavedReadOnly = savedMine.some(s => s.title === "Hostile Import" && s.shared === true);
+      const runBtnDisabled = document.querySelector(".uf-ed-run")?.disabled === true;
 
       return {
         oversizeStatus,
@@ -535,7 +536,8 @@ async function run() {
         toxicTitle,
         consoleBeforeManualRun,
         anyPersistedRun,
-        consoleAfterManualRun
+        importedSavedReadOnly,
+        runBtnDisabled
       };
     })()`);
 
@@ -544,14 +546,59 @@ async function run() {
     assert.equal(securityCheck.toxicTitle, "Your explainer", `Expected fallback title for toxic object, got: ${securityCheck.toxicTitle}`);
     assert.equal(securityCheck.consoleBeforeManualRun, "", `Imported lesson must not auto-run worker on beat 0, got console: ${securityCheck.consoleBeforeManualRun}`);
     assert.equal(securityCheck.anyPersistedRun, false, "Imported lesson persisted a run action in localStorage");
+    assert.equal(securityCheck.importedSavedReadOnly, true, "Imported lesson must persist shared=true read-only flag");
+    assert.equal(securityCheck.runBtnDisabled, true, "Imported code lesson must keep Run button disabled (read-only)");
     assert.equal(probeHits.length, 0, `Worker leaked outbound HTTP request(s): ${JSON.stringify(probeHits)}`);
-    assert.ok(
-      securityCheck.consoleAfterManualRun.includes("disabled") || securityCheck.consoleAfterManualRun.includes("✕"),
-      `Expected manual Run of fetch bypass to fail in worker, got: ${securityCheck.consoleAfterManualRun}`
-    );
-    console.log("PASS [7/8] P1 security: beat-0 run stripped, non-configurable worker locks block fetch bypass, oversize/toxic inputs handled");
 
-    // 8. Strict ?lesson/?step validation, broken hash fallback, CSP QR/worker compatibility, and malformed URL 400
+    // Verify reload preserves read-only + no auto-run on saved imported lesson tab
+    await cdp.navigate(`${baseUrl}/`);
+    const reloadCheck = await cdp.evaluate(`(async () => {
+      const tabs = [...document.querySelectorAll("#ufTabs .uf-tab")];
+      const hostileTab = tabs.find(t => t.textContent.includes("Hostile Import"));
+      if (!hostileTab) return { found: false };
+      hostileTab.click();
+      await new Promise(r => setTimeout(r, 250));
+      return {
+        found: true,
+        runBtnDisabled: document.querySelector(".uf-ed-run")?.disabled === true,
+        consoleOut: document.querySelector(".uf-ed-out")?.textContent || ""
+      };
+    })()`);
+    assert.equal(reloadCheck.found, true, "Saved imported lesson tab missing after reload");
+    assert.equal(reloadCheck.runBtnDisabled, true, "Saved imported lesson must remain read-only after reload");
+    assert.equal(reloadCheck.consoleOut, "", "Saved imported lesson must not auto-run after reload");
+    assert.equal(probeHits.length, 0, `Reloaded imported lesson leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
+    console.log("PASS [7/8] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
+
+    // 8. Strict ?lesson/?step validation, draft preservation on invalid step, CSP worker/feature-detection + QR, and malformed/NUL URL 400
+    // Seed a saved draft on lesson 1 step 1, then visit an invalid step with ?question= to ensure it is NOT overwritten
+    await cdp.navigate(`${baseUrl}/`);
+    await cdp.evaluate(`(() => {
+      const q = document.getElementById("ufQ");
+      q.value = "Existing L1S1 saved draft";
+      q.dispatchEvent(new Event("input"));
+    })()`);
+    await cdp.navigate(`${baseUrl}/?lesson=6&step=99&question=Incoming+bad+step+draft`);
+    const draftGuard = await cdp.evaluate(`(() => {
+      const err = document.getElementById("ufLinkError");
+      const q = document.getElementById("ufQ");
+      const savedValues = Object.keys(localStorage)
+        .filter(k => k.startsWith("unfold.v2.question."))
+        .map(k => localStorage.getItem(k));
+      return {
+        count: document.getElementById("ufCount").textContent,
+        errorHidden: err.hidden,
+        textareaVal: q.value,
+        preservedOriginal: savedValues.includes("Existing L1S1 saved draft"),
+        overwroteWithIncoming: savedValues.includes("Incoming bad step draft")
+      };
+    })()`);
+    assert.ok(draftGuard.count.startsWith("1 / "), `Expected invalid step to land on step 1, got ${draftGuard.count}`);
+    assert.equal(draftGuard.errorHidden, false, "Expected #ufLinkError visible on ?lesson=6&step=99");
+    assert.equal(draftGuard.textareaVal, "Incoming bad step draft", "Expected incoming draft preserved in textarea");
+    assert.equal(draftGuard.preservedOriginal, true, "Original saved L1S1 draft must remain in localStorage");
+    assert.equal(draftGuard.overwroteWithIncoming, false, "Invalid step draft must not overwrite L1S1 localStorage");
+
     for (const badQuery of ["?lesson=0", "?lesson=7", "?lesson=6&step=99", "?step=2e0", "?step=2#unfold-v1=broken"]) {
       await cdp.navigate(`${baseUrl}/${badQuery}`);
       const res = await cdp.evaluate(`(() => {
@@ -567,11 +614,19 @@ async function run() {
       assert.ok(res.errorText.length > 0, `Expected non-empty #ufLinkError text for ${badQuery}`);
     }
 
-    // Verify legitimate worker execution (lesson 1 step 8) and QR generation still work cleanly under CSP
+    // Verify legitimate worker execution (lesson 1 step 8), typeof feature-detection + Worker/fetch lock, and QR under strict CSP
     await cdp.navigate(`${baseUrl}/?lesson=1&step=8`);
     const cspCompat = await cdp.evaluate(`(async () => {
       await new Promise(r => setTimeout(r, 350));
       const workerOut = document.querySelector(".uf-ed-out")?.textContent || "";
+
+      // Test editable sandbox on built-in lesson: typeof fetch/Worker/caches/indexedDB === "undefined" and delete bypass fails
+      const cm = document.querySelector(".CodeMirror")?.CodeMirror;
+      cm.setValue("console.log([typeof fetch, typeof Worker, typeof caches, typeof indexedDB].join(',')); delete self.fetch; try { fetch('/p1-probe'); } catch (e) { console.log('blocked:' + e.name); }");
+      document.querySelector(".uf-ed-run").click();
+      await new Promise(r => setTimeout(r, 350));
+      const sandboxOut = document.querySelector(".uf-ed-out")?.textContent || "";
+
       document.getElementById("ufShare").click();
       await new Promise(r => setTimeout(r, 120));
       const qrPanel = document.getElementById("ufLessonQr");
@@ -580,14 +635,19 @@ async function run() {
       await new Promise(r => setTimeout(r, 250));
       const qrSrc = document.getElementById("ufLessonQrImage").src || "";
       document.getElementById("ufShareDialog").close();
-      return { workerOut, qrLoaded: qrSrc.startsWith("data:image/") };
+      return { workerOut, sandboxOut, qrLoaded: qrSrc.startsWith("data:image/") };
     })()`);
     assert.ok(cspCompat.workerOut.includes("15"), `Expected built-in JS worker to output 15 under CSP, got: ${cspCompat.workerOut}`);
+    assert.ok(cspCompat.sandboxOut.includes("undefined,undefined,undefined,undefined"), `Expected typeof feature detection to return undefined for blocked APIs, got: ${cspCompat.sandboxOut}`);
+    assert.ok(cspCompat.sandboxOut.includes("blocked:TypeError"), `Expected fetch after delete to throw TypeError, got: ${cspCompat.sandboxOut}`);
+    assert.equal(probeHits.length, 0, `Worker sandbox leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
     assert.equal(cspCompat.qrLoaded, true, "Expected QR code data URL to load cleanly under CSP");
 
     const badUrlResp = await fetch(`${baseUrl}/%E0%A4%A`);
     assert.equal(badUrlResp.status, 400, `Expected 400 for malformed URI encoding, got ${badUrlResp.status}`);
-    console.log("PASS [8/8] Strict ?lesson/?step validation, CSP worker + QR compatibility, and malformed URL handling");
+    const nulUrlResp = await fetch(`${baseUrl}/%00`);
+    assert.equal(nulUrlResp.status, 400, `Expected 400 for NUL byte URI path, got ${nulUrlResp.status}`);
+    console.log("PASS [8/8] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
     console.log(`ALL 8 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);

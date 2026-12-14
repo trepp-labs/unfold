@@ -131,7 +131,7 @@ test("stripRunActions removes all run actions (including beat 0) while preservin
   assert.equal(parsed.beats[0].do.some(action => action.show), true, "Show action should be preserved");
 });
 
-test("markdown() does not HTML-escape plain text entities while still neutralizing raw HTML tags", () => {
+test("markdown() preserves plain text and literal HTML entity spellings while neutralizing raw HTML tags", () => {
   const U = createUnfoldVm();
   const lesson = {
     title: "A & B < C",
@@ -142,23 +142,22 @@ test("markdown() does not HTML-escape plain text entities while still neutralizi
         say: "Check a < b & c, plus \"quotes\" and 'apostrophes'.",
         do: [
           { show: { type: "quote", text: "a < b & c", by: "O'Connor" } },
+          { show: { type: "text", text: "Type &lt; and &#39; to spell entities." } },
           { show: { type: "text", text: "<script>alert(1)</script>" } },
         ],
       },
     ],
   };
   const md = U.share.markdown(U.share.notes(lesson));
-  assert.ok(!md.includes("&amp;"), `Markdown should not contain &amp;:\n${md}`);
-  assert.ok(!md.includes("&lt;"), `Markdown should not contain &lt;:\n${md}`);
-  assert.ok(!md.includes("&gt;"), `Markdown should not contain &gt;:\n${md}`);
-  assert.ok(!md.includes("&quot;"), `Markdown should not contain &quot;:\n${md}`);
-  assert.ok(!md.includes("&#39;"), `Markdown should not contain &#39;:\n${md}`);
+  assert.ok(!md.includes("&amp;"), `Markdown should not HTML-escape plain ampersands:\n${md}`);
+  assert.ok(!md.includes("&quot;"), `Markdown should not HTML-escape quotes:\n${md}`);
   assert.ok(md.includes("O'Connor"), `Apostrophe should remain readable:\n${md}`);
+  assert.ok(md.includes("Type \\&lt; and &\\#39; to spell entities."), `Literal entities must be escaped for Markdown renderers:\n${md}`);
   assert.ok(!md.includes("<script>"), `Raw <script> tag must be backslash-escaped in markdown:\n${md}`);
   assert.ok(md.includes("\\<script\\>"), `Expected backslash-escaped script tag:\n${md}`);
 });
 
-test("editor worker PRELUDE non-configurably blocks fetch/XHR/WebSocket/EventSource/importScripts against delete bypass", () => {
+test("editor worker PRELUDE locks network, child-worker, and storage APIs to non-configurable undefined (preserving typeof)", () => {
   const editorSrc = fs.readFileSync(path.join(ROOT, "js/editor.js"), "utf8");
   const match = editorSrc.match(/const PRELUDE =([\s\S]*?);\n\n/);
   assert.ok(match, "Could not locate PRELUDE in js/editor.js");
@@ -176,6 +175,9 @@ test("editor worker PRELUDE non-configurably blocks fetch/XHR/WebSocket/EventSou
       WebSocket: function FakeWS() {},
       EventSource: function FakeES() {},
       importScripts: function() { return "LEAKED_IMPORT"; },
+      Worker: function FakeWorker() {},
+      SharedWorker: function FakeSharedWorker() {},
+      BroadcastChannel: function FakeBC() {},
       caches: { open: function() {} },
       indexedDB: { open: function() {} }
     };
@@ -186,14 +188,56 @@ test("editor worker PRELUDE non-configurably blocks fetch/XHR/WebSocket/EventSou
   );
   vm.runInContext(prelude, ctx);
 
-  // Attempt the exact P1 bypass: delete self.fetch; fetch(...)
-  for (const api of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "caches", "indexedDB"]) {
-    assert.throws(
-      () => vm.runInContext(`try { delete self.${api}; } catch {} try { delete Object.getPrototypeOf(self).${api}; } catch {} self.${api}`, ctx),
-      /Network|disabled|TypeError|Error/,
-      `Worker prelude must permanently block ${api} even after delete`
+  for (const api of [
+    "fetch",
+    "XMLHttpRequest",
+    "WebSocket",
+    "EventSource",
+    "importScripts",
+    "Worker",
+    "SharedWorker",
+    "BroadcastChannel",
+    "caches",
+    "indexedDB",
+  ]) {
+    // Feature detection via typeof must succeed without throwing and return "undefined"
+    const t = vm.runInContext(`typeof self.${api}`, ctx);
+    assert.equal(t, "undefined", `Expected typeof self.${api} === "undefined", got ${t}`);
+
+    // delete bypass on self and prototype must fail to restore the API
+    const afterDelete = vm.runInContext(
+      `try { delete self.${api}; } catch {} try { delete Object.getPrototypeOf(self).${api}; } catch {} try { self.${api} = 1; } catch {} typeof self.${api}`,
+      ctx
     );
+    assert.equal(afterDelete, "undefined", `Worker prelude must keep ${api} undefined even after delete/assign`);
   }
+});
+
+test("webImport prompt instructs board-only output without run actions; cleanScript preserves shared read-only flag", () => {
+  const U = createUnfoldVm();
+  const webPrompt = U.generation.prompt("Why does 0.1 + 0.2 !== 0.3?", { webImport: true });
+  assert.ok(webPrompt.includes('Do NOT emit "run" actions'), "Web prompt must prohibit run actions");
+  assert.ok(!webPrompt.includes('{"run": "expression"}'), "Web prompt must not advertise run action schema");
+
+  const desktopPrompt = U.generation.prompt("Why does 0.1 + 0.2 !== 0.3?");
+  assert.ok(desktopPrompt.includes('{"run": "expression"}'), "Desktop prompt should preserve run action schema");
+
+  const reloaded = U.generation.cleanScript({
+    kind: "Bug",
+    title: "Saved Import",
+    shared: true,
+    beats: [
+      { say: "One", do: [{ edit: { to: "1+1", lang: "javascript" } }, { run: "1" }] },
+      { say: "Two", do: [{ show: { type: "text", text: "Hi" } }] },
+      { say: "Three", do: [{ show: { type: "callout", text: "Done" } }] },
+    ],
+  });
+  assert.equal(reloaded.shared, true, "cleanScript must preserve shared=true for persisted imported lessons");
+  assert.equal(
+    reloaded.beats.some(b => b.do.some(a => a.run != null)),
+    false,
+    "cleanScript must strip run actions on shared lessons"
+  );
 });
 
 test("strictPositiveInt helper accepts only canonical positive base-10 integers", () => {

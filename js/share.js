@@ -236,8 +236,10 @@
         );
         return [fence, text, fence].join("\n");
       }
-      const escaped = String(text == null ? "" : text).replace(/\s*\n\s*/g, " ")
-        .replace(/[\\\x60*_{}[\]#!~|<>+-]/g, "\\$&");
+      const escaped = String(text == null ? "" : text)
+        .replace(/[ \t\f\v\r]*\n[ \t\f\v\r\n]*/g, " ")
+        .replace(/[\\\x60*_{}[\]#!~|<>+-]/g, "\\$&")
+        .replace(/&(?=(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);)/gi, "\\&");
       return (headings[tag] || "") + escaped;
     }).join("\n\n") + "\n";
   }

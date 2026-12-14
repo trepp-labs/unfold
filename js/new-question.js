@@ -14,7 +14,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
   // Desktop Unfold takes up to 14,000 characters of prompt; the rest of it is the lesson format.
   const prompt = window.Unfold.generation.prompt;
   field.maxLength = 14000 - prompt("").length;
-  if (topicField) topicField.maxLength = field.maxLength;
+  if (topicField) topicField.maxLength = 14000 - prompt("", {webImport: true}).length;
   try {
     const saved = localStorage.getItem("unfold.theme");
     if (Array.from(theme.options).some(option => option.value === saved)) theme.value = saved;
@@ -74,7 +74,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
         topicField.focus();
         return;
       }
-      const fullPrompt = prompt(topic);
+      const fullPrompt = prompt(topic, {webImport: true});
       promptFallback.hidden = true;
       try {
         await navigator.clipboard.writeText(fullPrompt);
