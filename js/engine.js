@@ -2,7 +2,20 @@
 (function () {
   const U = window.Unfold;
   /* ---------- scripts written by Claude ---------- */
-  const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const str = (v, n) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "").slice(0, n);
+  const STRICT_POS_INT = /^[1-9][0-9]*$/;
+  function parsePositiveInt(raw) {
+    if (typeof raw !== "string" || !STRICT_POS_INT.test(raw)) return null;
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 1 ? n : null;
+  }
+  function stripRunActions(lesson) {
+    if (!lesson || !Array.isArray(lesson.beats)) return lesson;
+    for (const beat of lesson.beats) {
+      if (Array.isArray(beat.do)) beat.do = beat.do.filter(action => action.run == null);
+    }
+    return lesson;
+  }
   const LANGS = ["javascript", "python", "htmlmixed", "css", "clike"];
   function cleanAction(a) {
     if (!a || typeof a !== "object") return null;
@@ -34,9 +47,16 @@
     });
     if (out.length < 3) throw new Error("too short");
     if (!out[0].chapter) out[0].chapter = "Start";
-    return {kind: str(raw.kind, 12) || "Idea", title: str(raw.title, 70) || "Your explainer", beats: out, mine: true};
+    const outObj = {kind: str(raw.kind, 12) || "Idea", title: str(raw.title, 70) || "Your explainer", beats: out, mine: true};
+    if (raw.shared === true) {
+      outObj.shared = true;
+      stripRunActions(outObj);
+    }
+    return outObj;
   }
-  const prompt = material => `You write scripts for Unfold, a playable step-by-step explainer in the style of an interactive screencast. A narrator speaks one or two sentences per beat while the stage changes: a code editor that types itself, and a board of visual blocks. The viewer can pause, edit the code, run it and ask questions.
+  const prompt = (material, options) => {
+    const webImport = !!options?.webImport;
+    return `You write scripts for Unfold, a playable step-by-step explainer in the style of an interactive screencast. A narrator speaks one or two sentences per beat while the stage changes: a code editor that types itself, and a board of visual blocks. The viewer can pause, edit the code, run it and ask questions.
 
 Explain the MATERIAL below to a curious non-expert. Be accurate and concrete. If it is a bug or an error, find the real cause and show the fix. If it is a problem, work it step by step and check the answer.
 
@@ -50,15 +70,20 @@ Actions:
 {"hide": "id"}  remove a block
 {"edit": {"to": "FULL new text of the file", "file": "name.js", "lang": "javascript"}}  the editor animates the difference from the previous text. Use real newlines (\\n) and 2-space indentation. lang is one of javascript, python, htmlmixed, css, clike.
 {"mark": [3]}  highlight 1-based editor lines; [] clears
-{"run": "expression"}  ONLY for complete, self-contained plain JavaScript: runs the file, then evaluates the expression and shows its value or the error in the console
+${webImport
+  ? `Do NOT emit "run" actions (imported lessons keep code read-only for safety).`
+  : `{"run": "expression"}  ONLY for complete, self-contained plain JavaScript: runs the file, then evaluates the expression and shows its value or the error in the console`}
 
-Use the editor only when the material is code. When you use it, the board beside it is narrow: keep block text short. For JavaScript, use "run" to show the real failure and then the fixed result.
+Use the editor only when the material is code. When you use it, the board beside it is narrow: keep block text short. ${webImport
+  ? `For code, show the real failure and the fixed output directly in board blocks (such as callout, compare, or snippet) instead of "run".`
+  : `For JavaScript, use "run" to show the real failure and then the fixed result.`}
 
 Blocks:
 ${U.blocks.promptDoc || ""}
 
 MATERIAL:
 ${material.trim().slice(0, 12000)}`;
+  };
 
   function parseResponse(text) {
     return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
@@ -70,7 +95,7 @@ ${material.trim().slice(0, 12000)}`;
     return lesson;
   }
 
-  U.generation = {prompt, parseResponse, parseScript, cleanScript, cleanAction};
+  U.generation = {prompt, parseResponse, parseScript, cleanScript, cleanAction, stripRunActions, parsePositiveInt};
   if (typeof document === "undefined") return;
 
   const util = U.util, el = util.el;
@@ -678,7 +703,7 @@ ${material.trim().slice(0, 12000)}`;
     const endHint = sunlightCheck.hidden ? "End of lesson. Say the main idea in one sentence, then replay to check." :
       "End of lesson. Try the check below.";
     $("ufHint").textContent = playing ? "" : finished ? endHint :
-      script().shared && code ? "Shared lesson. Code is read-only." :
+      script().shared && code ? (script().mine ? "Imported lesson. Code is read-only." : "Shared lesson. Code is read-only.") :
       fresh ? "Press Play, or pick a step on the timeline." :
       code ? "Paused. Edit the code and press Run" + (sample || desktopAnswers ? ", or ask a question." : ".") :
         "Paused." + (sample || desktopAnswers ? " Ask a question about this step." : " Step with the arrow keys.");
@@ -786,7 +811,7 @@ ${material.trim().slice(0, 12000)}`;
     showSpeed();
     if (settled) player.style.setProperty("--uf-rate", String(1 / speed));
   };
-  U.setupSharing(script, () => cur, () => playing ? pause() : quiet());
+  U.setupSharing(script, () => cur, () => playing ? pause() : quiet(), () => idx);
   $("ufFull").onclick = () => { try { (document.fullscreenElement ? document.exitFullscreen() : player.requestFullscreen()).catch(() => {}); } catch (e) {} };
   document.addEventListener("fullscreenchange", () => { if (editor) setTimeout(() => editor.refresh(), 60); });
   document.addEventListener("keydown", e => {
@@ -874,36 +899,82 @@ ${material.trim().slice(0, 12000)}`;
   player.style.setProperty("--uf-rate", String(1 / speed));
   async function openInitialLesson() {
     const params = new URLSearchParams(location.search);
-    const linkedLesson = Number(params.get("lesson")) - 1, linkedStep = Number(params.get("step")) - 1;
+    const lessonParam = params.get("lesson"), stepParam = params.get("step");
     const draft = params.get("question");
-    let index = Number.isInteger(linkedLesson) && linkedLesson >= 0 && linkedLesson < U.builtinLessons.length ? linkedLesson : 0;
+    const showLinkError = message => {
+      const error = $("ufLinkError");
+      error.textContent = message;
+      error.hidden = false;
+    };
+    let index = 0, targetStep = 0, linkInvalid = false;
     if (U.isSharedLessonLink(location.hash)) {
       try {
-        const lesson = cleanScript(await U.readSharedLesson(location.hash));
+        const lesson = stripRunActions(cleanScript(await U.readSharedLesson(location.hash)));
         lesson.mine = false;
         lesson.shared = true;
         // A URL can carry sample code for viewing, but it must never start a worker.
-        for (const beat of lesson.beats) beat.do = beat.do.filter(action => action.run == null);
         index = scripts.push(lesson) - 1;
+        if (stepParam != null) {
+          const parsedStep = parsePositiveInt(stepParam);
+          if (parsedStep == null || parsedStep > lesson.beats.length) {
+            linkInvalid = true;
+            showLinkError("That step link is out of range. Showing step 1 instead.");
+          } else {
+            targetStep = parsedStep - 1;
+          }
+        }
       } catch {
-        const error = $("ufLinkError");
-        error.textContent = "This shared lesson link could not be opened.";
-        error.hidden = false;
+        linkInvalid = true;
+        showLinkError("This shared lesson link could not be opened.");
+      }
+    } else {
+      if (lessonParam != null) {
+        const parsedLesson = parsePositiveInt(lessonParam);
+        if (parsedLesson == null || parsedLesson > U.builtinLessons.length) {
+          linkInvalid = true;
+        } else {
+          index = parsedLesson - 1;
+        }
+      }
+      if (!linkInvalid && stepParam != null) {
+        const parsedStep = parsePositiveInt(stepParam);
+        const beatCount = scripts[index]?.beats?.length || 0;
+        if (parsedStep == null || parsedStep > beatCount) {
+          linkInvalid = true;
+        } else {
+          targetStep = parsedStep - 1;
+        }
+      }
+      if (linkInvalid) {
+        index = 0;
+        targetStep = 0;
+        showLinkError("That lesson or step link is invalid. Showing the first lesson instead.");
       }
     }
     await load(index, false);
-    if (Number.isInteger(linkedStep) && linkedStep > 0 && linkedStep < beats().length) await step(linkedStep, false);
+    if (targetStep > 0 && targetStep < beats().length) await step(targetStep, false);
     if (draft) {
-      // A question handed over from the hosted player becomes this step's saved draft.
+      // A question handed over from the hosted player becomes this step's saved draft,
+      // unless the requested destination was invalid (preserve without overwriting another step).
       question.value = draft.slice(0, question.maxLength);
-      question.dispatchEvent(new Event("input"));
+      if (linkInvalid) {
+        questionStatus.textContent = "Draft from link (not saved over this step).";
+        updateHandoff();
+        showSuggestion();
+      } else {
+        question.dispatchEvent(new Event("input"));
+      }
       const url = new URL(location.href);
       url.searchParams.delete("question");
       try { history.replaceState(history.state, "", url); } catch {}
     }
     const buildState = () => (sample || desktopAnswers) ? "ready" : desktopBuildState;
-    const refreshBuild = U.setupNewQuestion(() => sample, buildState, () => playing ? pause() : quiet(), async text => {
+    const refreshBuild = U.setupNewQuestion(() => sample, buildState, () => playing ? pause() : quiet(), async (text, options) => {
       const lesson = parseScript(text);
+      if (options?.allowRun !== true) {
+        stripRunActions(lesson);
+        lesson.shared = true;
+      }
       scripts.push(lesson);
       saveMine();
       await load(scripts.length - 1, false);

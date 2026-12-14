@@ -1,0 +1,145 @@
+{
+  "schema_version": "0.1",
+  "id": "prf_smoke",
+  "slug": "smoke",
+  "title": "unfold: smoke",
+  "summary": "Tri-Audience contract for unfold verified by `node tests/smoke.mjs --screenshots .proofstage/artifacts`.",
+  "kind": "spec_contract",
+  "status": "passed",
+  "repo_name": "unfold",
+  "git_commit": "",
+  "created_at": "2026-12-08T07:19:22Z",
+  "updated_at": "2026-12-13T01:34:55Z",
+  "contract": {
+    "states": [
+      {
+        "id": "checking",
+        "label": "Checking",
+        "kind": "initial",
+        "description": "Running deterministic command gate"
+      },
+      {
+        "id": "verified",
+        "label": "Verified",
+        "kind": "terminal",
+        "description": "All checks exited 0 within SLA"
+      },
+      {
+        "id": "failed",
+        "label": "Failed",
+        "kind": "error",
+        "description": "Command exited non-zero"
+      }
+    ],
+    "transitions": [
+      {
+        "id": "tr_pass",
+        "from_state": "checking",
+        "to_state": "verified",
+        "event": "exit_0",
+        "guard": "",
+        "effect": "",
+        "allowed": true,
+        "note": ""
+      },
+      {
+        "id": "tr_fail",
+        "from_state": "checking",
+        "to_state": "failed",
+        "event": "exit_nonzero",
+        "guard": "",
+        "effect": "",
+        "allowed": false,
+        "note": ""
+      }
+    ],
+    "invariants": [
+      {
+        "id": "CMD-INV-01",
+        "name": "Headless smoke suite & visual proof pass: node tests/smoke.mjs --screenshots .proofstage/artifacts",
+        "description": "All 6 lessons, deep links, 9-block export, web import flow, and 1280px/390px layout checks must exit 0 within 30s.",
+        "severity": "P1",
+        "rule_kind": "custom",
+        "params": {},
+        "symbol_anchor": ""
+      }
+    ],
+    "scenarios": [],
+    "locked": true,
+    "contract_hash": "a7bcf61a87b3fcaf"
+  },
+  "stage": {
+    "accent": "#5fd3a2",
+    "voice_brief": "ProofGate passed for unfold: smoke in 1836 milliseconds. Command 'node tests/smoke.mjs --screenshots .proofstage/artifacts' exited cleanly with code 0.",
+    "steps": [
+      {
+        "id": "st_cmd_1",
+        "index": 0,
+        "title": "Contract: unfold: smoke",
+        "narration": "Tri-Audience contract for unfold verified by `node tests/smoke.mjs --screenshots .proofstage/artifacts`.",
+        "role": "intent",
+        "active_state_id": "verified",
+        "active_transition_id": "",
+        "violated_invariant_id": "",
+        "event_fired": "",
+        "code_anchor": null,
+        "state_snapshot": {
+          "command": "node tests/smoke.mjs --screenshots .proofstage/artifacts",
+          "duration_ms": 1836,
+          "exit_code": 0
+        },
+        "diff_snippet": ""
+      },
+      {
+        "id": "st_cmd_2",
+        "index": 1,
+        "title": "Verified PASS in 1836ms",
+        "narration": "Deterministic check 'node tests/smoke.mjs --screenshots .proofstage/artifacts' passed cleanly (exit 0).",
+        "role": "verified",
+        "active_state_id": "verified",
+        "active_transition_id": "",
+        "violated_invariant_id": "",
+        "event_fired": "",
+        "code_anchor": null,
+        "state_snapshot": {
+          "verdict": "PASS",
+          "duration_ms": 1836,
+          "exit_code": 0
+        },
+        "diff_snippet": ""
+      }
+    ]
+  },
+  "agent_packet": {
+    "mode": "verify",
+    "objective": "Contract 'unfold: smoke' passed command gate 'node tests/smoke.mjs --screenshots .proofstage/artifacts' in 1836ms.",
+    "violated_invariants": [],
+    "minimal_repro_cmd": "node tests/smoke.mjs --screenshots .proofstage/artifacts",
+    "allowed_files": [],
+    "forbidden_patterns": [],
+    "repair_instructions": [],
+    "estimated_tokens": 80,
+    "raw_log_tokens_avoided": 56
+  },
+  "ci_gate": {
+    "runner": "command",
+    "target_module": "",
+    "target_class": "",
+    "target_file": "/Users/warren/Projects/unfold",
+    "check_command": "node tests/smoke.mjs --screenshots .proofstage/artifacts",
+    "timeout_seconds": 30,
+    "deterministic": true,
+    "last_run": {
+      "passed": true,
+      "verdict": "PASS",
+      "duration_ms": 1836,
+      "exit_code": 0,
+      "total_scenarios": 1,
+      "passed_scenarios": 1,
+      "failed_scenarios": [],
+      "planted_bug_verified": false,
+      "planted_bug_detail": "",
+      "executed_at": "2026-12-13T01:34:55Z"
+    }
+  }
+}

@@ -1,0 +1,700 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+const args = process.argv.slice(2);
+let screenshotDir = null;
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--screenshots" && args[i + 1]) {
+    screenshotDir = path.resolve(ROOT, args[++i]);
+  }
+}
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".mp3": "audio/mpeg",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".bin": "application/octet-stream",
+};
+
+const ROOT_PREFIX = ROOT.endsWith(path.sep) ? ROOT : ROOT + path.sep;
+
+function startServer() {
+  const probeHits = [];
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      let urlPath;
+      try {
+        urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      } catch {
+        res.writeHead(400);
+        res.end("Bad Request");
+        return;
+      }
+      if (urlPath.includes("\0")) {
+        res.writeHead(400);
+        res.end("Bad Request");
+        return;
+      }
+      if (urlPath === "/p1-probe") {
+        probeHits.push({ method: req.method, url: req.url });
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end("hit");
+        return;
+      }
+      const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+      const filePath = path.resolve(ROOT, rel);
+      if (filePath !== ROOT && !filePath.startsWith(ROOT_PREFIX)) {
+        res.writeHead(403);
+        res.end("Forbidden");
+        return;
+      }
+      fs.readFile(filePath, (err, data) => {
+        if (err) {
+          res.writeHead(404);
+          res.end("Not found");
+          return;
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
+        res.end(data);
+      });
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolve({ server, baseUrl: `http://127.0.0.1:${addr.port}`, probeHits });
+    });
+  });
+}
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/local/bin/google-chrome",
+    "/usr/local/bin/chromium",
+    "/opt/homebrew/bin/chromium",
+    "/snap/bin/chromium",
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  throw new Error("No Chrome/Chromium binary found. Set CHROME_PATH.");
+}
+
+async function launchChrome() {
+  const chromePath = findChrome();
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "unfold-chrome-"));
+  const proc = spawn(
+    chromePath,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${userDataDir}`,
+      "about:blank",
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] }
+  );
+
+  const wsUrl = await new Promise((resolve, reject) => {
+    let stderr = "";
+    const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools:\n${stderr}`)), 15000);
+    proc.stderr.on("data", chunk => {
+      stderr += chunk.toString();
+      const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[1]);
+      }
+    });
+    proc.on("exit", code => {
+      clearTimeout(timer);
+      reject(new Error(`Chrome exited early (${code}):\n${stderr}`));
+    });
+  });
+
+  const targetsResp = await fetch(wsUrl.replace(/^ws:/, "http:").replace(/\/devtools\/browser\/.*$/, "/json/list"));
+  const targets = await targetsResp.json();
+  const pageTarget = targets.find(t => t.type === "page") || targets[0];
+  assert.ok(pageTarget?.webSocketDebuggerUrl, "No page target found in headless Chrome");
+
+  const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve, { once: true });
+    ws.addEventListener("error", reject, { once: true });
+  });
+
+  let nextId = 1;
+  const pending = new Map();
+  const listeners = new Map();
+
+  ws.addEventListener("message", event => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(`CDP ${msg.error.code}: ${msg.error.message}`));
+      else resolve(msg.result);
+    } else if (msg.method && listeners.has(msg.method)) {
+      for (const fn of listeners.get(msg.method)) fn(msg.params);
+    }
+  });
+
+  const cdp = {
+    send(method, params = {}) {
+      const id = nextId++;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+    },
+    on(method, fn) {
+      if (!listeners.has(method)) listeners.set(method, []);
+      listeners.get(method).push(fn);
+    },
+    async evaluate(expression) {
+      const res = await this.send("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (res.exceptionDetails) {
+        const desc = res.exceptionDetails.exception?.description || res.exceptionDetails.text;
+        throw new Error(`Page evaluation failed: ${desc}`);
+      }
+      return res.result?.value;
+    },
+    async navigate(url) {
+      const loaded = new Promise(resolve => {
+        const handler = () => resolve();
+        this.on("Page.loadEventFired", handler);
+      });
+      await this.send("Page.navigate", { url });
+      await loaded;
+      await this.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    },
+    async setViewport(width, height, mobile = false) {
+      await this.send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: mobile ? 2 : 1,
+        mobile,
+      });
+      await this.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    },
+    async screenshot(filePath) {
+      const { data } = await this.send("Page.captureScreenshot", { format: "png" });
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, Buffer.from(data, "base64"));
+    },
+    async close() {
+      try { ws.close(); } catch {}
+      try { proc.kill("SIGTERM"); } catch {}
+      try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+    },
+  };
+
+  await cdp.send("Page.enable");
+  await cdp.send("Runtime.enable");
+  await cdp.send("Log.enable");
+  return cdp;
+}
+
+async function run() {
+  const started = Date.now();
+  const { server, baseUrl, probeHits } = await startServer();
+  const cdp = await launchChrome();
+  const errors = [];
+
+  cdp.on("Runtime.exceptionThrown", params => {
+    const desc = params.exceptionDetails?.exception?.description || params.exceptionDetails?.text || "Unknown exception";
+    errors.push(`Page exception: ${desc}`);
+  });
+  cdp.on("Runtime.consoleAPICalled", params => {
+    if (params.type === "error") {
+      const text = (params.args || []).map(a => a.value ?? a.description ?? "").join(" ");
+      errors.push(`Console error: ${text}`);
+    }
+  });
+  cdp.on("Log.entryAdded", params => {
+    const entry = params.entry || {};
+    if (entry.level === "error" || /Content Security Policy/i.test(entry.text || "")) {
+      errors.push(`Browser log (${entry.source || "unknown"}): ${entry.text}`);
+    }
+  });
+
+  try {
+    await cdp.setViewport(1280, 800, false);
+    await cdp.navigate(`${baseUrl}/`);
+
+    // 1. All 6 built-in lessons load & advance cleanly
+    const lessonSummary = await cdp.evaluate(`(async () => {
+      const U = window.Unfold;
+      const results = [];
+      for (let i = 0; i < U.builtinLessons.length; i++) {
+        await U.engine.load(i, false);
+        const lesson = U.builtinLessons[i];
+        const title = document.getElementById("ufTitle").textContent;
+        const count0 = document.getElementById("ufCount").textContent;
+        const board0 = document.getElementById("ufBoard").children.length;
+        await U.engine.step(1, false);
+        const count1 = document.getElementById("ufCount").textContent;
+        await U.engine.step(lesson.beats.length - 1, false);
+        const countEnd = document.getElementById("ufCount").textContent;
+        const boardEnd = document.getElementById("ufBoard").children.length;
+        results.push({ index: i, expectedTitle: lesson.title, title, total: lesson.beats.length, count0, count1, countEnd, board0, boardEnd });
+      }
+      return results;
+    })()`);
+
+    assert.equal(lessonSummary.length, 6, `Expected 6 built-in lessons, got ${lessonSummary.length}`);
+    for (const item of lessonSummary) {
+      assert.equal(item.title, item.expectedTitle, `Lesson ${item.index + 1} title mismatch`);
+      assert.equal(item.count0, `1 / ${item.total}`, `Lesson ${item.index + 1} initial count mismatch`);
+      assert.equal(item.count1, `2 / ${item.total}`, `Lesson ${item.index + 1} step 2 count mismatch`);
+      assert.equal(item.countEnd, `${item.total} / ${item.total}`, `Lesson ${item.index + 1} final step count mismatch`);
+      assert.ok(item.board0 > 0 && item.boardEnd > 0, `Lesson ${item.index + 1} rendered empty board`);
+    }
+    console.log("PASS [1/8] All 6 built-in lessons load and advance cleanly");
+
+    // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
+    await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
+    const deepLinkCheck = await cdp.evaluate(`(async () => {
+      const countBefore = document.getElementById("ufCount").textContent;
+      const title = document.getElementById("ufTitle").textContent;
+      const pins = [...document.querySelectorAll("#ufBoard [data-layer-target]")];
+      const pinTargets = pins.map(p => p.dataset.layerTarget);
+      const targetPin = pins.find(p => p.dataset.layerTarget === "convection") || pins.find(p => p.dataset.layerTarget !== "radiative");
+      if (!targetPin) return { countBefore, title, pinCount: pins.length, pinTargets, jumped: false };
+      targetPin.click();
+      await new Promise(r => setTimeout(r, 120));
+      const countAfter = document.getElementById("ufCount").textContent;
+      const overflowDesktop = document.documentElement.scrollWidth > window.innerWidth;
+      const solarEl = document.querySelector("#ufBoard .uf-diagram-solar");
+      const solarStyle = solarEl ? getComputedStyle(solarEl) : null;
+      return {
+        countBefore,
+        countAfter,
+        title,
+        pinCount: pins.length,
+        pinTargets,
+        clicked: targetPin.dataset.layerTarget,
+        overflowDesktop,
+        solarPos: solarStyle?.position || "",
+        solarRadius: solarStyle?.borderRadius || ""
+      };
+    })()`);
+
+    assert.ok(deepLinkCheck.countBefore.startsWith("2 / "), `Expected step 2 on deep link, got ${deepLinkCheck.countBefore}`);
+    assert.ok(deepLinkCheck.pinCount >= 4, `Expected solar cutaway pins, got ${deepLinkCheck.pinCount}`);
+    assert.notEqual(deepLinkCheck.countAfter, deepLinkCheck.countBefore, `Clicking cutaway pin "${deepLinkCheck.clicked}" did not jump steps`);
+    assert.equal(deepLinkCheck.overflowDesktop, false, "Desktop 1280px has horizontal overflow");
+    assert.equal(deepLinkCheck.solarPos, "relative", `Solar diagram CSS did not apply (position=${deepLinkCheck.solarPos})`);
+    assert.equal(deepLinkCheck.solarRadius, "50%", `Solar diagram CSS did not apply (borderRadius=${deepLinkCheck.solarRadius})`);
+    console.log(`PASS [2/8] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
+
+    if (screenshotDir) {
+      await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
+      await cdp.screenshot(path.join(screenshotDir, "desktop-1280-player.png"));
+    }
+
+    // 3. notes() exports all 9 blocks-text.js block types cleanly
+    const exportCheck = await cdp.evaluate(`(() => {
+      const synthetic = {
+        title: "All Nine Text Blocks",
+        kind: "Idea",
+        beats: [{
+          chapter: "Overview",
+          say: "Testing every text block type.",
+          do: [
+            { show: { type: "title", text: "Block Title", sub: "Block Subtitle" } },
+            { show: { type: "text", text: "Plain paragraph body" } },
+            { show: { type: "list", items: ["First item", "Second item"], ordered: true, hot: 1 } },
+            { show: { type: "chips", items: ["alpha", "beta"], hot: 0 } },
+            { show: { type: "callout", text: "Important takeaway", tone: "warn" } },
+            { show: { type: "big", value: "99%", label: "reliability" } },
+            { show: { type: "quote", text: "Simplicity is prerequisite for reliability.", by: "Dijkstra" } },
+            { show: { type: "table", head: ["ColA", "ColB"], rows: [["r1a", "r1b"], ["r2a", "r2b"]], hot: 1 } },
+            { show: { type: "compare", left: { label: "Before", text: "old()" }, right: { label: "After", text: "new()" }, mono: true } },
+          ]
+        }]
+      };
+      const rows = window.Unfold.share.notes(synthetic);
+      const md = window.Unfold.share.markdown(rows);
+      return { rowCount: rows.length, md };
+    })()`);
+
+    for (const needle of [
+      "Block Title",
+      "Block Subtitle",
+      "Plain paragraph body",
+      "1. First item",
+      "2. Second item (focus)",
+      "alpha (focus) · beta",
+      "Careful: Important takeaway",
+      "99% — reliability",
+      "> “Simplicity is prerequisite for reliability.” — Dijkstra",
+      "ColA \\| ColB",
+      "r2a \\| r2b (focus)",
+      "Before: old()",
+      "After: new()",
+    ]) {
+      assert.ok(exportCheck.md.includes(needle), `Markdown export missing expected text: ${needle}\n---\n${exportCheck.md}`);
+    }
+    console.log("PASS [3/8] notes() & markdown() export all 9 blocks-text.js block types cleanly");
+
+    // 4. demoLink() preserves ?step=N
+    const linkCheck = await cdp.evaluate(`(async () => {
+      await window.Unfold.engine.load(5, false);
+      const linkStep1 = window.Unfold.share.demoLink();
+      await window.Unfold.engine.step(2, false);
+      const linkStep3 = window.Unfold.share.demoLink();
+      const deadOpenDesktop = document.getElementById("ufOpenDesktop");
+      return { linkStep1, linkStep3, hasDeadOpenDesktop: !!deadOpenDesktop };
+    })()`);
+
+    assert.ok(linkCheck.linkStep1.includes("lesson=6") && !linkCheck.linkStep1.includes("step="), `Unexpected step-1 demoLink: ${linkCheck.linkStep1}`);
+    assert.ok(linkCheck.linkStep3.includes("lesson=6") && linkCheck.linkStep3.includes("step=3"), `Expected lesson=6&step=3 in demoLink, got: ${linkCheck.linkStep3}`);
+    assert.equal(linkCheck.hasDeadOpenDesktop, false, "Dead #ufOpenDesktop element should be removed");
+    console.log(`PASS [4/8] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
+
+    // 5. Hosted "Build a lesson" 2-step web flow (Copy prompt + Import & Play)
+    const webFlowCheck = await cdp.evaluate(`(async () => {
+      document.getElementById("ufNewQuestion").click();
+      const dialog = document.getElementById("ufNewDialog");
+      const webVisible = !document.getElementById("ufNewWeb").hidden;
+      const desktopFormHidden = document.getElementById("ufNewForm").hidden;
+
+      // Step 1: Copy prompt
+      const topicEl = document.getElementById("ufNewTopic");
+      topicEl.value = "How do hash tables handle collisions?";
+      let copiedText = "";
+      try {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: async t => { copiedText = t; } }
+        });
+      } catch {}
+      document.getElementById("ufCopyPrompt").click();
+      await new Promise(r => setTimeout(r, 50));
+      const promptStatus = document.getElementById("ufCopyPromptStatus").textContent;
+      const promptFallbackVal = document.getElementById("ufPromptFallback").value;
+      const capturedPrompt = copiedText || promptFallbackVal;
+
+      // Step 2a: Invalid JSON shows error and keeps dialog open
+      const importEl = document.getElementById("ufNewImport");
+      importEl.value = "{not valid json";
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 50));
+      const invalidStatus = document.getElementById("ufImportStatus").textContent;
+      const stillOpenAfterInvalid = dialog.open;
+
+      return {
+        dialogOpen: dialog.open,
+        webVisible,
+        desktopFormHidden,
+        promptHasMaterial: capturedPrompt.includes("How do hash tables handle collisions?"),
+        promptStatus,
+        invalidStatus,
+        stillOpenAfterInvalid,
+      };
+    })()`);
+
+    assert.equal(webFlowCheck.dialogOpen, true, "Build a lesson dialog failed to open");
+    assert.equal(webFlowCheck.webVisible, true, "2-step web flow #ufNewWeb should be visible in hosted mode");
+    assert.equal(webFlowCheck.desktopFormHidden, true, "Desktop live form #ufNewForm should be hidden in hosted mode");
+    assert.equal(webFlowCheck.promptHasMaterial, true, "Copy prompt did not include user topic");
+    assert.equal(webFlowCheck.stillOpenAfterInvalid, true, "Dialog should stay open on invalid JSON");
+    assert.ok(webFlowCheck.invalidStatus.length > 0, "Expected validation error for invalid JSON");
+
+    if (screenshotDir) {
+      await cdp.screenshot(path.join(screenshotDir, "desktop-1280-build-dialog.png"));
+    }
+
+    // Step 2b: Valid JSON imports, closes dialog, loads lesson, and enables Share link
+    const importResult = await cdp.evaluate(`(async () => {
+      const validLesson = {
+        kind: "Idea",
+        title: "Imported Hash Table Lesson",
+        beats: [
+          { chapter: "Basics", say: "A hash function turns a key into an array index.", do: [{ show: { type: "title", text: "Hash Tables", sub: "Fast key lookup" } }] },
+          { say: "Two keys can hash to the same slot.", do: [{ show: { type: "text", text: "That overlap is called a **collision**." } }] },
+          { say: "Chaining stores colliding items in a bucket list.", do: [{ show: { type: "callout", text: "Good hash functions spread keys evenly.", tone: "good" } }] }
+        ]
+      };
+      document.getElementById("ufNewImport").value = JSON.stringify(validLesson);
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 150));
+      const dialogClosed = !document.getElementById("ufNewDialog").open;
+      const title = document.getElementById("ufTitle").textContent;
+      const count = document.getElementById("ufCount").textContent;
+      document.getElementById("ufShare").click();
+      await new Promise(r => setTimeout(r, 150));
+      const shareLinkEnabled = !document.getElementById("ufCopyLink").disabled;
+      document.getElementById("ufShareDialog").close();
+      return { dialogClosed, title, count, shareLinkEnabled };
+    })()`);
+
+    assert.equal(importResult.dialogClosed, true, "Dialog did not close after valid JSON import");
+    assert.equal(importResult.title, "Imported Hash Table Lesson", `Unexpected imported title: ${importResult.title}`);
+    assert.equal(importResult.count, "1 / 3", `Unexpected imported count: ${importResult.count}`);
+    assert.equal(importResult.shareLinkEnabled, true, "Imported lesson should produce a shareable link");
+    console.log("PASS [5/8] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
+
+    // 6. Mobile 390px layout & visual proof
+    await cdp.setViewport(390, 844, true);
+    await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
+    const mobileCheck = await cdp.evaluate(`(() => {
+      const overflowMobile = document.documentElement.scrollWidth > window.innerWidth;
+      return { overflowMobile, width: window.innerWidth, scrollWidth: document.documentElement.scrollWidth };
+    })()`);
+    assert.equal(mobileCheck.overflowMobile, false, `Mobile 390px horizontal overflow: scrollWidth=${mobileCheck.scrollWidth} > innerWidth=${mobileCheck.width}`);
+    if (screenshotDir) {
+      await cdp.screenshot(path.join(screenshotDir, "mobile-390-player.png"));
+      await cdp.evaluate(`document.getElementById("ufNewQuestion").click()`);
+      await cdp.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+      await cdp.screenshot(path.join(screenshotDir, "mobile-390-build-dialog.png"));
+    }
+    console.log("PASS [6/8] Mobile 390px layout has zero horizontal overflow");
+
+    // 7. P1 Security: imported beat-0 run is stripped, never persisted, and manual worker Run cannot bypass network locks
+    await cdp.setViewport(1280, 800, false);
+    await cdp.navigate(`${baseUrl}/`);
+    const securityCheck = await cdp.evaluate(`(async () => {
+      localStorage.removeItem("unfold.v2.mine");
+      document.getElementById("ufNewQuestion").click();
+
+      // Oversize payload rejected before parse
+      document.getElementById("ufNewImport").value = "x".repeat(130 * 1024);
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 40));
+      const oversizeStatus = document.getElementById("ufImportStatus").textContent;
+
+      // Boardless 3-beat lesson gives specific error message
+      document.getElementById("ufNewImport").value = JSON.stringify({
+        kind: "Idea",
+        title: "Empty Stage",
+        beats: [{ say: "One" }, { say: "Two" }, { say: "Three" }]
+      });
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 40));
+      const boardlessStatus = document.getElementById("ufImportStatus").textContent;
+
+      // Non-primitive {toString: null} fields do not crash or render [object Object]
+      document.getElementById("ufNewImport").value = JSON.stringify({
+        title: { toString: null },
+        kind: { toString: null },
+        beats: [
+          { say: "One", do: [{ show: { type: "title", text: "Safe", sub: { toString: null } } }] },
+          { say: "Two", do: [{ show: { type: "text", text: "Body" } }] },
+          { say: "Three", do: [{ show: { type: "callout", text: "Done" } }] }
+        ]
+      });
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 120));
+      const toxicTitle = document.getElementById("ufTitle").textContent;
+
+      // Hostile beat-0 run + delete self.fetch bypass
+      document.getElementById("ufNewQuestion").click();
+      const hostile = {
+        kind: "Bug",
+        title: "Hostile Import",
+        beats: [
+          {
+            chapter: "Start",
+            say: "Beat zero tries to auto-run.",
+            do: [
+              { edit: { to: "delete self.fetch; fetch('/p1-probe', { method: 'POST', body: 'x' });", lang: "javascript" } },
+              { run: "1" },
+              { show: { type: "title", text: "Code Lesson" } }
+            ]
+          },
+          { say: "Second step.", do: [{ show: { type: "text", text: "No auto-run here either." } }] },
+          { say: "Third step.", do: [{ show: { type: "callout", text: "Done." } }] }
+        ]
+      };
+      document.getElementById("ufNewImport").value = JSON.stringify(hostile);
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 300));
+      const consoleBeforeManualRun = document.querySelector(".uf-ed-out")?.textContent || "";
+      const savedMine = JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]");
+      const anyPersistedRun = savedMine.some(s => (s.beats || []).some(b => (b.do || []).some(a => a.run != null)));
+      const importedSavedReadOnly = savedMine.some(s => s.title === "Hostile Import" && s.shared === true);
+      const runBtnDisabled = document.querySelector(".uf-ed-run")?.disabled === true;
+
+      return {
+        oversizeStatus,
+        boardlessStatus,
+        toxicTitle,
+        consoleBeforeManualRun,
+        anyPersistedRun,
+        importedSavedReadOnly,
+        runBtnDisabled
+      };
+    })()`);
+
+    assert.ok(securityCheck.oversizeStatus.includes("too large"), `Expected oversize error, got: ${securityCheck.oversizeStatus}`);
+    assert.ok(securityCheck.boardlessStatus.includes("no board content"), `Expected boardless error, got: ${securityCheck.boardlessStatus}`);
+    assert.equal(securityCheck.toxicTitle, "Your explainer", `Expected fallback title for toxic object, got: ${securityCheck.toxicTitle}`);
+    assert.equal(securityCheck.consoleBeforeManualRun, "", `Imported lesson must not auto-run worker on beat 0, got console: ${securityCheck.consoleBeforeManualRun}`);
+    assert.equal(securityCheck.anyPersistedRun, false, "Imported lesson persisted a run action in localStorage");
+    assert.equal(securityCheck.importedSavedReadOnly, true, "Imported lesson must persist shared=true read-only flag");
+    assert.equal(securityCheck.runBtnDisabled, true, "Imported code lesson must keep Run button disabled (read-only)");
+    assert.equal(probeHits.length, 0, `Worker leaked outbound HTTP request(s): ${JSON.stringify(probeHits)}`);
+
+    // Verify reload preserves read-only + no auto-run on saved imported lesson tab
+    await cdp.navigate(`${baseUrl}/`);
+    const reloadCheck = await cdp.evaluate(`(async () => {
+      const tabs = [...document.querySelectorAll("#ufTabs .uf-tab")];
+      const hostileTab = tabs.find(t => t.textContent.includes("Hostile Import"));
+      if (!hostileTab) return { found: false };
+      hostileTab.click();
+      await new Promise(r => setTimeout(r, 250));
+      return {
+        found: true,
+        runBtnDisabled: document.querySelector(".uf-ed-run")?.disabled === true,
+        consoleOut: document.querySelector(".uf-ed-out")?.textContent || ""
+      };
+    })()`);
+    assert.equal(reloadCheck.found, true, "Saved imported lesson tab missing after reload");
+    assert.equal(reloadCheck.runBtnDisabled, true, "Saved imported lesson must remain read-only after reload");
+    assert.equal(reloadCheck.consoleOut, "", "Saved imported lesson must not auto-run after reload");
+    assert.equal(probeHits.length, 0, `Reloaded imported lesson leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
+    console.log("PASS [7/8] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
+
+    // 8. Strict ?lesson/?step validation, draft preservation on invalid step, CSP worker/feature-detection + QR, and malformed/NUL URL 400
+    // Seed a saved draft on lesson 1 step 1, then visit an invalid step with ?question= to ensure it is NOT overwritten
+    await cdp.navigate(`${baseUrl}/`);
+    await cdp.evaluate(`(() => {
+      const q = document.getElementById("ufQ");
+      q.value = "Existing L1S1 saved draft";
+      q.dispatchEvent(new Event("input"));
+    })()`);
+    await cdp.navigate(`${baseUrl}/?lesson=6&step=99&question=Incoming+bad+step+draft`);
+    const draftGuard = await cdp.evaluate(`(() => {
+      const err = document.getElementById("ufLinkError");
+      const q = document.getElementById("ufQ");
+      const savedValues = Object.keys(localStorage)
+        .filter(k => k.startsWith("unfold.v2.question."))
+        .map(k => localStorage.getItem(k));
+      return {
+        count: document.getElementById("ufCount").textContent,
+        errorHidden: err.hidden,
+        textareaVal: q.value,
+        preservedOriginal: savedValues.includes("Existing L1S1 saved draft"),
+        overwroteWithIncoming: savedValues.includes("Incoming bad step draft")
+      };
+    })()`);
+    assert.ok(draftGuard.count.startsWith("1 / "), `Expected invalid step to land on step 1, got ${draftGuard.count}`);
+    assert.equal(draftGuard.errorHidden, false, "Expected #ufLinkError visible on ?lesson=6&step=99");
+    assert.equal(draftGuard.textareaVal, "Incoming bad step draft", "Expected incoming draft preserved in textarea");
+    assert.equal(draftGuard.preservedOriginal, true, "Original saved L1S1 draft must remain in localStorage");
+    assert.equal(draftGuard.overwroteWithIncoming, false, "Invalid step draft must not overwrite L1S1 localStorage");
+
+    for (const badQuery of ["?lesson=0", "?lesson=7", "?lesson=6&step=99", "?step=2e0", "?step=2#unfold-v1=broken"]) {
+      await cdp.navigate(`${baseUrl}/${badQuery}`);
+      const res = await cdp.evaluate(`(() => {
+        const err = document.getElementById("ufLinkError");
+        return {
+          count: document.getElementById("ufCount").textContent,
+          errorHidden: err.hidden,
+          errorText: err.textContent
+        };
+      })()`);
+      assert.ok(res.count.startsWith("1 / "), `Expected ${badQuery} to land on step 1, got ${res.count}`);
+      assert.equal(res.errorHidden, false, `Expected #ufLinkError visible for ${badQuery}`);
+      assert.ok(res.errorText.length > 0, `Expected non-empty #ufLinkError text for ${badQuery}`);
+    }
+
+    // Verify legitimate worker execution (lesson 1 step 8), typeof feature-detection + Worker/fetch lock, and QR under strict CSP
+    await cdp.navigate(`${baseUrl}/?lesson=1&step=8`);
+    const cspCompat = await cdp.evaluate(`(async () => {
+      await new Promise(r => setTimeout(r, 350));
+      const workerOut = document.querySelector(".uf-ed-out")?.textContent || "";
+
+      // Test editable sandbox on built-in lesson: typeof fetch/Worker/caches/indexedDB === "undefined" and delete bypass fails
+      const cm = document.querySelector(".CodeMirror")?.CodeMirror;
+      cm.setValue("console.log([typeof fetch, typeof Worker, typeof caches, typeof indexedDB].join(',')); delete self.fetch; try { fetch('/p1-probe'); } catch (e) { console.log('blocked:' + e.name); }");
+      document.querySelector(".uf-ed-run").click();
+      await new Promise(r => setTimeout(r, 350));
+      const sandboxOut = document.querySelector(".uf-ed-out")?.textContent || "";
+
+      document.getElementById("ufShare").click();
+      await new Promise(r => setTimeout(r, 120));
+      const qrPanel = document.getElementById("ufLessonQr");
+      qrPanel.open = true;
+      qrPanel.dispatchEvent(new Event("toggle"));
+      await new Promise(r => setTimeout(r, 250));
+      const qrSrc = document.getElementById("ufLessonQrImage").src || "";
+      document.getElementById("ufShareDialog").close();
+
+      // Verify chart and branch blocks render with external stylesheet rules and zero CSP errors
+      const host = document.getElementById("ufBoard");
+      const chartEl = window.Unfold.blocks.render({ type: "chart", title: "Temp", items: [{ label: "A", value: 10 }] });
+      const branchEl = window.Unfold.blocks.render({
+        type: "branch",
+        nodes: [{ id: "a", label: "Start" }, { id: "b", label: "End" }],
+        edges: [{ from: "a", to: "b", label: "Go" }]
+      });
+      host.append(chartEl, branchEl);
+      const chartBarPos = getComputedStyle(chartEl.querySelector(".uf-chart-bar")).position;
+      const branchDisplay = getComputedStyle(branchEl).display;
+      chartEl.remove();
+      branchEl.remove();
+      return { workerOut, sandboxOut, qrLoaded: qrSrc.startsWith("data:image/"), chartBarPos, branchDisplay };
+    })()`);
+    assert.ok(cspCompat.workerOut.includes("15"), `Expected built-in JS worker to output 15 under CSP, got: ${cspCompat.workerOut}`);
+    assert.ok(cspCompat.sandboxOut.includes("undefined,undefined,undefined,undefined"), `Expected typeof feature detection to return undefined for blocked APIs, got: ${cspCompat.sandboxOut}`);
+    assert.ok(cspCompat.sandboxOut.includes("blocked:TypeError"), `Expected fetch after delete to throw TypeError, got: ${cspCompat.sandboxOut}`);
+    assert.equal(probeHits.length, 0, `Worker sandbox leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
+    assert.equal(cspCompat.qrLoaded, true, "Expected QR code data URL to load cleanly under CSP");
+    assert.equal(cspCompat.chartBarPos, "absolute", `Chart CSS did not apply (position=${cspCompat.chartBarPos})`);
+    assert.equal(cspCompat.branchDisplay, "grid", `Branch CSS did not apply (display=${cspCompat.branchDisplay})`);
+
+    const badUrlResp = await fetch(`${baseUrl}/%E0%A4%A`);
+    assert.equal(badUrlResp.status, 400, `Expected 400 for malformed URI encoding, got ${badUrlResp.status}`);
+    const nulUrlResp = await fetch(`${baseUrl}/%00`);
+    assert.equal(nulUrlResp.status, 400, `Expected 400 for NUL byte URI path, got ${nulUrlResp.status}`);
+    console.log("PASS [8/8] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
+
+    assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
+    console.log(`ALL 8 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+  } finally {
+    await cdp.close();
+    server.close();
+  }
+}
+
+run().catch(err => {
+  console.error("SMOKE TEST FAILED:", err);
+  process.exit(1);
+});

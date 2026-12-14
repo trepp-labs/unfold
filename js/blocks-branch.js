@@ -44,50 +44,12 @@
     return item;
   }
 
-  let styles;
-  function addStyles() {
-    if (styles) return;
-    styles = el("style", "", `
-      .uf-branch{
-        display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));
-        gap:.75rem;align-items:start;margin:0;padding:0;list-style:none;overflow-wrap:anywhere
-      }
-      .uf-branch-group{min-width:0;padding:.75rem}
-      .uf-branch-node{
-        display:block;padding:.35em .6em;border:1px solid var(--rule);border-radius:calc(var(--r) * .65);
-        background:var(--panel-2);font-size:.9rem;font-weight:600;line-height:1.25
-      }
-      .uf-branch-source{font-family:var(--display);font-size:1.05rem}
-      .uf-branch-target{background:var(--stage)}
-      .uf-branch-node.uf-hot{
-        color:var(--mark-ink);background:var(--mark);border-color:var(--mark);outline:1px solid currentColor;outline-offset:-3px
-      }
-      .uf-branch-paths{margin:0 0 0 .7rem;padding:.35rem 0 0;list-style:none}
-      .uf-branch-path{
-        position:relative;display:grid;align-items:center;
-        grid-template-columns:minmax(0,.85fr) auto minmax(0,1.15fr);gap:.35rem;
-        padding:.25rem 0 .25rem .65rem
-      }
-      .uf-branch-path::before{
-        content:"";position:absolute;inset:0 auto 0 0;border-inline-start:1px solid var(--soft)
-      }
-      .uf-branch-path:first-child::before{top:-.35rem}
-      .uf-branch-path:last-child::before{bottom:50%}
-      .uf-branch-path::after{
-        content:"";position:absolute;inset:50% auto auto 0;inline-size:.4rem;border-block-start:1px solid var(--soft)
-      }
-      .uf-branch-condition,.uf-branch-arrow{color:var(--soft);font-size:.82rem;line-height:1.25}
-    `);
-    document.head.appendChild(styles);
-  }
-
   function render(block) {
     const root = el("ul", "uf-branch");
     root.setAttribute("role", "list");
     root.setAttribute("aria-label", "Branching flow");
     const b = cleanBranch(block);
     if (!b) return root;
-    addStyles();
     const nodes = new Map(b.nodes.map(node => [node.id, node]));
     const destinations = new Set(b.edges.map(edge => edge.to));
     for (const node of b.nodes) {

@@ -4,11 +4,17 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
   const field = byId("ufNewText"), answer = byId("ufNewAnswer");
   const count = byId("ufNewCount"), wait = byId("ufNewWait");
   const button = form.querySelector("button");
+  const webBox = byId("ufNewWeb"), topicField = byId("ufNewTopic");
+  const copyPromptBtn = byId("ufCopyPrompt"), copyPromptStatus = byId("ufCopyPromptStatus");
+  const promptFallback = byId("ufPromptFallback");
+  const importForm = byId("ufNewImportForm"), importField = byId("ufNewImport");
+  const importBtn = byId("ufImportPlay"), importStatus = byId("ufImportStatus");
   const theme = byId("ufTheme");
   const loopback = /^(localhost|127(?:\.\d+){3})$/i.test(location.hostname);
   // Desktop Unfold takes up to 14,000 characters of prompt; the rest of it is the lesson format.
   const prompt = window.Unfold.generation.prompt;
   field.maxLength = 14000 - prompt("").length;
+  if (topicField) topicField.maxLength = 14000 - prompt("", {webImport: true}).length;
   try {
     const saved = localStorage.getItem("unfold.theme");
     if (Array.from(theme.options).some(option => option.value === saved)) theme.value = saved;
@@ -36,31 +42,99 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
     const state = buildState();
     if (!dialog.open || state === displayedState) return;
     displayedState = state;
-    form.hidden = state !== "ready";
+    const ready = state === "ready";
+    const checking = state === "checking";
+    form.hidden = !ready;
+    if (webBox) webBox.hidden = ready || checking;
     answer.textContent = "";
-    if (state === "ready") {
+    if (ready) {
       field.focus();
-    } else if (state === "checking") {
+    } else if (checking) {
       answer.textContent = "Checking whether this computer can build a lesson…";
-    } else if (state === "local-unavailable") {
-      answer.textContent = "Lesson building needs Claude Code on this Mac. You can still play the built-in lessons.";
-    } else if (!loopback) {
-      answer.textContent = "This site can’t build new lessons. You can still write and copy a question in the player.";
     } else {
-      answer.replaceChildren("To build a lesson, start Unfold on this computer, then ");
-      const link = document.createElement("a");
-      link.href = "http://127.0.0.1:8820/?ask=new";
-      link.textContent = "Open desktop Unfold";
-      answer.append(link, ".");
+      if (topicField) topicField.focus();
+      if (state === "local-unavailable") {
+        answer.textContent = "Live generation needs Claude Code on this Mac. Use the 2-step prompt & import flow above instead.";
+      } else if (!loopback) {
+        answer.textContent = "Copy the prompt for Claude or ChatGPT, then paste the returned JSON to play and share it here.";
+      } else {
+        answer.replaceChildren("Use the 2-step flow above, or start Unfold on this computer and ");
+        const link = document.createElement("a");
+        link.href = "http://127.0.0.1:8820/?ask=new";
+        link.textContent = "Open desktop Unfold";
+        answer.append(link, ".");
+      }
     }
+  }
+  if (copyPromptBtn) {
+    copyPromptBtn.onclick = async () => {
+      const topic = topicField.value.trim();
+      if (!topic) {
+        copyPromptStatus.textContent = "Type a topic or question first.";
+        topicField.focus();
+        return;
+      }
+      const fullPrompt = prompt(topic, {webImport: true});
+      promptFallback.hidden = true;
+      try {
+        await navigator.clipboard.writeText(fullPrompt);
+        copyPromptStatus.textContent = "Prompt copied. Paste it into Claude or ChatGPT, then paste the JSON below.";
+      } catch {
+        promptFallback.value = fullPrompt;
+        promptFallback.hidden = false;
+        promptFallback.focus();
+        promptFallback.select();
+        copyPromptStatus.textContent = "Clipboard unavailable. Copy the prompt from the box below.";
+      }
+    };
+  }
+  if (importForm) {
+    const IMPORT_LIMIT = 128 * 1024;
+    importForm.onsubmit = async event => {
+      event.preventDefault();
+      const raw = importField.value.trim();
+      if (!raw) {
+        importStatus.textContent = "Paste a lesson JSON first.";
+        importField.focus();
+        return;
+      }
+      if (raw.length > IMPORT_LIMIT) {
+        importStatus.textContent = "That lesson JSON is too large to import (limit is 128 KB).";
+        importField.focus();
+        return;
+      }
+      importBtn.disabled = true;
+      importStatus.textContent = "";
+      try {
+        await openLesson(raw, {imported: true});
+        importField.value = "";
+        importStatus.textContent = "";
+        dialog.close();
+        byId("ufTitle").focus();
+      } catch (error) {
+        importStatus.textContent = error?.message === "too short" ?
+          "That lesson needs at least 3 beats. Paste the full JSON object." :
+          error?.message === "Generated lesson has no board content or code." ?
+          "That lesson has no board content or code to display. Paste the full JSON object." :
+          "Could not read that lesson JSON. Paste the full JSON object returned by Claude or ChatGPT.";
+      } finally {
+        importBtn.disabled = false;
+      }
+    };
   }
   byId("ufNewQuestion").onclick = () => {
     opening++;
     pause();
     stopClock();
     button.disabled = field.readOnly = false;
+    if (copyPromptStatus) copyPromptStatus.textContent = "";
+    if (promptFallback) promptFallback.hidden = true;
+    if (importStatus) importStatus.textContent = "";
+    if (importBtn) importBtn.disabled = false;
     displayedState = null;
-    form.hidden = buildState() !== "ready";
+    const state = buildState();
+    form.hidden = state !== "ready";
+    if (webBox) webBox.hidden = state === "ready" || state === "checking";
     showCount();
     dialog.showModal();
     refreshAvailability();
@@ -97,7 +171,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
         if (!response.ok) throw plain(result.error || "Desktop Unfold could not build the lesson. Try again.");
       }
       if (!stillOpen()) return;
-      await openLesson(result.text);
+      await openLesson(result.text, {allowRun: true});
       if (!stillOpen()) return;
       if (field.value.trim() === question) field.value = "";
       answer.textContent = "";
