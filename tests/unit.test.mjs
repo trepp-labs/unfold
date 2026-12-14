@@ -249,3 +249,27 @@ test("strictPositiveInt helper accepts only canonical positive base-10 integers"
     assert.equal(U.generation.parsePositiveInt(bad), null, `Expected null for invalid param ${JSON.stringify(bad)}`);
   }
 });
+
+test("Markdown notes keep the player's **bold** and `code` formatting instead of escaping the markers", () => {
+  // Bug: Download Markdown turned "**Try it:**" into "\*\*Try it:\*\*", so Markdown readers showed raw asterisks
+  // and backticks where the player shows bold and code. Text is from the built-in cart-total lesson.
+  const U = createUnfoldVm();
+  const lesson = {
+    title: "Why the cart total crashes",
+    kind: "Bug",
+    beats: [{
+      chapter: "The fix",
+      say: "Nothing lives at index three.",
+      do: [
+        { show: { type: "text", text: "`items[3]` is `undefined`, so `items[3].price` throws." } },
+        { show: { type: "text", text: "**Try it:** pause, delete `, 0` and press **Run**." } },
+        // The callout example from the lesson-writing prompt.
+        { show: { type: "callout", text: "Always move the counter **inside** the loop.", tone: "good" } },
+      ],
+    }],
+  };
+  const lines = U.share.markdown(U.share.notes(lesson)).split("\n");
+  assert.ok(lines.includes("`items[3]` is `undefined`, so `items[3].price` throws."), lines.join("\n"));
+  assert.ok(lines.includes("**Try it:** pause, delete `, 0` and press **Run**."), lines.join("\n"));
+  assert.ok(lines.includes("Remember: Always move the counter **inside** the loop."), lines.join("\n"));
+});

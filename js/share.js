@@ -139,6 +139,11 @@
     return unpack(fromBase64url(payload), desktop ? shortScriptLimit : scriptLimit);
   };
 
+  /* Text the player shows through U.util.inline, so **bold** and `code` are formatting, not characters.
+     A row's text is a string, or a list of strings and rich() parts when it mixes plain and formatted text. */
+  const rich = text => ({rich: text});
+  const joined = (parts, separator) => parts.flatMap((part, index) => index ? [separator, part] : [part]);
+
   function notes(lesson) {
     const rows = [["h1", lesson.title]];
     lesson.beats.forEach((beat, index) => {
@@ -149,42 +154,47 @@
         if (action.edit) rows.push(["pre", action.edit.to]);
         if (block?.type === "title") {
           if (block.text) rows.push(["h4", block.text]);
-          if (block.sub) rows.push(["p", block.sub]);
+          if (block.sub) rows.push(["p", [rich(block.sub)]]);
         }
-        if (block?.type === "text" && block.text) rows.push(["p", block.text]);
+        if (block?.type === "text" && block.text) rows.push(["p", [rich(block.text)]]);
         if (block?.type === "list") {
           (block.items || []).forEach((item, itemIndex) => {
             const lead = block.ordered ? `${itemIndex + 1}. ` : "• ";
             const suffix = itemIndex === block.hot ? " (focus)" : "";
-            rows.push(["p", `${lead}${item}${suffix}`]);
+            rows.push(["p", [lead, rich(item), suffix]]);
           });
         }
         if (block?.type === "chips") {
-          const items = (block.items || []).map((item, itemIndex) => itemIndex === block.hot ? `${item} (focus)` : item);
-          if (items.length) rows.push(["p", items.join(" · ")]);
+          const items = (block.items || []).map((item, itemIndex) => itemIndex === block.hot ? [rich(item), " (focus)"] : [rich(item)]);
+          if (items.length) rows.push(["p", joined(items, " · ").flat()]);
         }
         if (block?.type === "callout" && block.text) {
           const tones = {good: "Remember", warn: "Careful", bad: "Watch out"};
           const label = tones[block.tone] || "Key idea";
-          rows.push(["p", `${label}: ${block.text}`]);
+          rows.push(["p", [`${label}: `, rich(block.text)]]);
         }
         if (block?.type === "big" && block.value) {
           rows.push(["p", [block.value, block.label].filter(Boolean).join(" — ")]);
         }
         if (block?.type === "quote" && block.text) {
-          rows.push(["blockquote", block.by ? `“${block.text}” — ${block.by}` : `“${block.text}”`]);
+          rows.push(["blockquote", ["“", rich(block.text), block.by ? `” — ${block.by}` : "”"]]);
         }
         if (block?.type === "table") {
           if (block.head?.length) rows.push(["h4", block.head.join(" | ")]);
           (block.rows || []).forEach((cells, rowIndex) => {
-            const line = cells.join(" | ");
-            rows.push(["p", rowIndex === block.hot ? `${line} (focus)` : line]);
+            const line = joined(cells.map(rich), " | ");
+            rows.push(["p", rowIndex === block.hot ? [...line, " (focus)"] : line]);
           });
         }
         if (block?.type === "compare") {
-          const fmt = side => [side?.label, side?.text].filter(Boolean).join(": ");
-          const parts = [fmt(block.left), fmt(block.right)].filter(Boolean);
-          if (parts.length) rows.push([block.mono ? "pre" : "p", parts.join(block.mono ? "\n→\n" : " → ")]);
+          const sides = [block.left, block.right].filter(side => side?.label || side?.text);
+          if (block.mono) {
+            const fmt = side => [side.label, side.text].filter(Boolean).join(": ");
+            if (sides.length) rows.push(["pre", sides.map(fmt).join("\n→\n")]);
+          } else if (sides.length) {
+            const fmt = side => side.label && side.text ? [`${side.label}: `, rich(side.text)] : side.text ? [rich(side.text)] : [side.label];
+            rows.push(["p", joined(sides.map(fmt), " → ").flat()]);
+          }
         }
         if (block?.type === "snippet") rows.push(["pre", block.lines.join("\n")]);
         if (block?.type === "math") {
@@ -227,6 +237,14 @@
     return rows;
   }
 
+  const escapeMarkdown = text => text
+    .replace(/[\\\x60*_{}[\]#!~|<>+-]/g, "\\$&")
+    .replace(/&(?=(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);)/gi, "\\&");
+  // The same patterns, in the same order, as U.util.inline. A code span keeps its text as typed.
+  const codeMarkdown = text => text.split(/(\x60[^\x60]+\x60)/).map((part, index) => index % 2 ? part : escapeMarkdown(part)).join("");
+  const richMarkdown = text => text.split(/(\*\*[^*]+\*\*)/).map((part, index) =>
+    index % 2 ? "**" + codeMarkdown(part.slice(2, -2)) + "**" : codeMarkdown(part)).join("");
+
   function markdown(rows) {
     const headings = {h1: "# ", h2: "## ", h3: "### ", h4: "#### ", blockquote: "> "};
     return rows.map(([tag, text]) => {
@@ -236,10 +254,11 @@
         );
         return [fence, text, fence].join("\n");
       }
-      const escaped = String(text == null ? "" : text)
-        .replace(/[ \t\f\v\r]*\n[ \t\f\v\r\n]*/g, " ")
-        .replace(/[\\\x60*_{}[\]#!~|<>+-]/g, "\\$&")
-        .replace(/&(?=(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);)/gi, "\\&");
+      const escaped = [].concat(text).map(part => {
+        const formatted = !!part && typeof part === "object";
+        const line = String((formatted ? part.rich : part) ?? "").replace(/[ \t\f\v\r]*\n[ \t\f\v\r\n]*/g, " ");
+        return formatted ? richMarkdown(line) : escapeMarkdown(line);
+      }).join("");
       return (headings[tag] || "") + escaped;
     }).join("\n\n") + "\n";
   }
@@ -284,9 +303,18 @@
       create.hidden = shortNote.hidden = !needed || !isLocal();
     }
     function printNotes() {
-      printArea.replaceChildren(...notes(currentLesson()).map(
-        ([tag, value]) => U.util.el(tag, null, value)
-      ));
+      printArea.replaceChildren(...notes(currentLesson()).map(([tag, value]) => {
+        const row = U.util.el(tag);
+        for (const part of [].concat(value)) {
+          if (!part || typeof part !== "object") row.append(part ?? "");
+          else {
+            const span = U.util.el("span");
+            span.innerHTML = U.util.inline(part.rich);   /* inline() escapes the text before adding <strong> and <code> */
+            row.append(...span.childNodes);
+          }
+        }
+        return row;
+      }));
     }
     function demoLink() {
       const local = !/^https?:$/.test(location.protocol) ||
@@ -298,6 +326,14 @@
       return url.href;
     }
     U.share.demoLink = demoLink;
+    // A lesson link opens at the step on screen, as demoLink does for built-in lessons.
+    function atStep(link) {
+      const step = typeof currentStep === "function" ? currentStep() : 0;
+      if (!link || !Number.isInteger(step) || step < 1) return link;
+      const url = new URL(link);
+      url.searchParams.set("step", String(step + 1));
+      return url.href;
+    }
     async function copy(text, message, exposeLink = false) {
       try {
         await navigator.clipboard.writeText(text);
@@ -336,8 +372,9 @@
       qrStatus.textContent = "";
       const lesson = currentLesson(), custom = currentIndex() >= U.builtinLessons.length;
       byId("ufShareLesson").textContent = lesson.title;
-      const existingShort = lesson.shared && location.hash.startsWith(shortPrefix);
-      preparedLink = lesson.localPreview ? "" : existingShort ? hostedPlayer + location.hash : custom ? "" : demoLink();
+      // Only the lesson opened from the address (shared, not one of yours) is the one its short link holds.
+      const existingShort = lesson.shared && !lesson.mine && location.hash.startsWith(shortPrefix);
+      preparedLink = lesson.localPreview ? "" : existingShort ? atStep(hostedPlayer + location.hash) : custom ? "" : demoLink();
       copyLink.disabled = !preparedLink;
       qrPanel.hidden = !preparedLink;
       note.textContent = lesson.localPreview ? "This preview is available in this copy of Unfold. Download the notes to share the explanation." :
@@ -351,8 +388,8 @@
         if (request !== opening || !dialog.open) return;
         preparedBytes = bytes;
         const saved = shortLinks.get(lesson);
-        preparedLink = saved?.ready ? saved.link :
-          size <= scriptLimit && payload.length <= linkLimit ? hostedPlayer + fragmentPrefix + payload : "";
+        preparedLink = atStep(saved?.ready ? saved.link :
+          size <= scriptLimit && payload.length <= linkLimit ? hostedPlayer + fragmentPrefix + payload : "");
         if (saved && !saved.ready) create.textContent = "Check short link again";
         copyLink.disabled = !preparedLink;
         qrPanel.hidden = false;
@@ -381,14 +418,14 @@
         await waitForPublished(entry.id);
         entry.ready = true;
         if (request !== opening || !dialog.open) return;
-        preparedLink = entry.link;
+        preparedLink = atStep(entry.link);
         copyLink.disabled = false;
         create.disabled = false;
         const focused = document.activeElement === create;
         showShort();
         if (focused) copyLink.focus();
         note.textContent = "Anyone with the short link can open this lesson.";
-        emailDraft(lesson, entry.link);
+        emailDraft(lesson, preparedLink);
         showQr();
       } catch (error) {
         if (request !== opening) return;

@@ -768,6 +768,8 @@ ${material.trim().slice(0, 12000)}`;
   async function load(i, autoplay) {
     session++; token++; playing = false; quiet();
     cur = i; fresh = true; settled = true; restartBeat = false;
+    // A bad-link message describes the lesson the page opened with, so it goes once the viewer picks another.
+    if (!openingLesson) $("ufLinkError").hidden = true;
     updateVoiceButton();
     const s = script();
     player.toggleAttribute("data-sunlight", s === U.sunlightLesson);
@@ -796,7 +798,8 @@ ${material.trim().slice(0, 12000)}`;
   $("ufPlay").onclick = () => playing ? pause() : play();
   // The big button disappears once playing starts; keep focus on the control that pauses.
   $("ufBigPlay").onclick = () => { $("ufPlay").focus({preventScroll: true}); play(); };
-  $("ufNextLesson").onclick = () => load(cur + 1, true);
+  // Next lesson hides itself as the next lesson plays; keep focus on the control that pauses.
+  $("ufNextLesson").onclick = () => { $("ufPlay").focus({preventScroll: true}); load(cur + 1, true); };
   $("ufFull").hidden = !document.fullscreenEnabled;
   $("ufNext").onclick = () => step(idx + 1, true);
   $("ufBack").onclick = () => step(idx - 1, false);
