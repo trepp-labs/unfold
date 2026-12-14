@@ -225,6 +225,7 @@ async function launchChrome() {
 
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
+  await cdp.send("Log.enable");
   return cdp;
 }
 
@@ -242,6 +243,12 @@ async function run() {
     if (params.type === "error") {
       const text = (params.args || []).map(a => a.value ?? a.description ?? "").join(" ");
       errors.push(`Console error: ${text}`);
+    }
+  });
+  cdp.on("Log.entryAdded", params => {
+    const entry = params.entry || {};
+    if (entry.level === "error" || /Content Security Policy/i.test(entry.text || "")) {
+      errors.push(`Browser log (${entry.source || "unknown"}): ${entry.text}`);
     }
   });
 
@@ -292,13 +299,27 @@ async function run() {
       await new Promise(r => setTimeout(r, 120));
       const countAfter = document.getElementById("ufCount").textContent;
       const overflowDesktop = document.documentElement.scrollWidth > window.innerWidth;
-      return { countBefore, countAfter, title, pinCount: pins.length, pinTargets, clicked: targetPin.dataset.layerTarget, overflowDesktop };
+      const solarEl = document.querySelector("#ufBoard .uf-diagram-solar");
+      const solarStyle = solarEl ? getComputedStyle(solarEl) : null;
+      return {
+        countBefore,
+        countAfter,
+        title,
+        pinCount: pins.length,
+        pinTargets,
+        clicked: targetPin.dataset.layerTarget,
+        overflowDesktop,
+        solarPos: solarStyle?.position || "",
+        solarRadius: solarStyle?.borderRadius || ""
+      };
     })()`);
 
     assert.ok(deepLinkCheck.countBefore.startsWith("2 / "), `Expected step 2 on deep link, got ${deepLinkCheck.countBefore}`);
     assert.ok(deepLinkCheck.pinCount >= 4, `Expected solar cutaway pins, got ${deepLinkCheck.pinCount}`);
     assert.notEqual(deepLinkCheck.countAfter, deepLinkCheck.countBefore, `Clicking cutaway pin "${deepLinkCheck.clicked}" did not jump steps`);
     assert.equal(deepLinkCheck.overflowDesktop, false, "Desktop 1280px has horizontal overflow");
+    assert.equal(deepLinkCheck.solarPos, "relative", `Solar diagram CSS did not apply (position=${deepLinkCheck.solarPos})`);
+    assert.equal(deepLinkCheck.solarRadius, "50%", `Solar diagram CSS did not apply (borderRadius=${deepLinkCheck.solarRadius})`);
     console.log(`PASS [2/8] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
 
     if (screenshotDir) {
@@ -635,13 +656,29 @@ async function run() {
       await new Promise(r => setTimeout(r, 250));
       const qrSrc = document.getElementById("ufLessonQrImage").src || "";
       document.getElementById("ufShareDialog").close();
-      return { workerOut, sandboxOut, qrLoaded: qrSrc.startsWith("data:image/") };
+
+      // Verify chart and branch blocks render with external stylesheet rules and zero CSP errors
+      const host = document.getElementById("ufBoard");
+      const chartEl = window.Unfold.blocks.render({ type: "chart", title: "Temp", items: [{ label: "A", value: 10 }] });
+      const branchEl = window.Unfold.blocks.render({
+        type: "branch",
+        nodes: [{ id: "a", label: "Start" }, { id: "b", label: "End" }],
+        edges: [{ from: "a", to: "b", label: "Go" }]
+      });
+      host.append(chartEl, branchEl);
+      const chartBarPos = getComputedStyle(chartEl.querySelector(".uf-chart-bar")).position;
+      const branchDisplay = getComputedStyle(branchEl).display;
+      chartEl.remove();
+      branchEl.remove();
+      return { workerOut, sandboxOut, qrLoaded: qrSrc.startsWith("data:image/"), chartBarPos, branchDisplay };
     })()`);
     assert.ok(cspCompat.workerOut.includes("15"), `Expected built-in JS worker to output 15 under CSP, got: ${cspCompat.workerOut}`);
     assert.ok(cspCompat.sandboxOut.includes("undefined,undefined,undefined,undefined"), `Expected typeof feature detection to return undefined for blocked APIs, got: ${cspCompat.sandboxOut}`);
     assert.ok(cspCompat.sandboxOut.includes("blocked:TypeError"), `Expected fetch after delete to throw TypeError, got: ${cspCompat.sandboxOut}`);
     assert.equal(probeHits.length, 0, `Worker sandbox leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
     assert.equal(cspCompat.qrLoaded, true, "Expected QR code data URL to load cleanly under CSP");
+    assert.equal(cspCompat.chartBarPos, "absolute", `Chart CSS did not apply (position=${cspCompat.chartBarPos})`);
+    assert.equal(cspCompat.branchDisplay, "grid", `Branch CSS did not apply (display=${cspCompat.branchDisplay})`);
 
     const badUrlResp = await fetch(`${baseUrl}/%E0%A4%A`);
     assert.equal(badUrlResp.status, 400, `Expected 400 for malformed URI encoding, got ${badUrlResp.status}`);
