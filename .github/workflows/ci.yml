@@ -15,6 +15,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Run unit tests
+        run: node --test tests/unit.test.mjs
+
       - name: Run headless smoke tests & capture visual proof
         run: node tests/smoke.mjs --screenshots .proofstage/artifacts
 

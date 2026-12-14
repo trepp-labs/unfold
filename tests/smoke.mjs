@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -37,13 +37,29 @@ const MIME = {
   ".bin": "application/octet-stream",
 };
 
+const ROOT_PREFIX = ROOT.endsWith(path.sep) ? ROOT : ROOT + path.sep;
+
 function startServer() {
+  const probeHits = [];
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      let urlPath;
+      try {
+        urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      } catch {
+        res.writeHead(400);
+        res.end("Bad Request");
+        return;
+      }
+      if (urlPath === "/p1-probe") {
+        probeHits.push({ method: req.method, url: req.url });
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end("hit");
+        return;
+      }
       const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
       const filePath = path.resolve(ROOT, rel);
-      if (!filePath.startsWith(ROOT)) {
+      if (filePath !== ROOT && !filePath.startsWith(ROOT_PREFIX)) {
         res.writeHead(403);
         res.end("Forbidden");
         return;
@@ -62,7 +78,7 @@ function startServer() {
     server.on("error", reject);
     server.listen(0, "127.0.0.1", () => {
       const addr = server.address();
-      resolve({ server, baseUrl: `http://127.0.0.1:${addr.port}` });
+      resolve({ server, baseUrl: `http://127.0.0.1:${addr.port}`, probeHits });
     });
   });
 }
@@ -76,15 +92,13 @@ function findChrome() {
     "/usr/bin/google-chrome-stable",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
+    "/usr/local/bin/google-chrome",
+    "/usr/local/bin/chromium",
+    "/opt/homebrew/bin/chromium",
+    "/snap/bin/chromium",
   ].filter(Boolean);
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
-  }
-  for (const name of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]) {
-    try {
-      const found = execFileSync("which", [name], { encoding: "utf8" }).trim();
-      if (found && fs.existsSync(found)) return found;
-    } catch {}
   }
   throw new Error("No Chrome/Chromium binary found. Set CHROME_PATH.");
 }
@@ -211,7 +225,7 @@ async function launchChrome() {
 
 async function run() {
   const started = Date.now();
-  const { server, baseUrl } = await startServer();
+  const { server, baseUrl, probeHits } = await startServer();
   const cdp = await launchChrome();
   const errors = [];
 
@@ -258,7 +272,7 @@ async function run() {
       assert.equal(item.countEnd, `${item.total} / ${item.total}`, `Lesson ${item.index + 1} final step count mismatch`);
       assert.ok(item.board0 > 0 && item.boardEnd > 0, `Lesson ${item.index + 1} rendered empty board`);
     }
-    console.log("PASS [1/6] All 6 built-in lessons load and advance cleanly");
+    console.log("PASS [1/8] All 6 built-in lessons load and advance cleanly");
 
     // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
     await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -280,7 +294,7 @@ async function run() {
     assert.ok(deepLinkCheck.pinCount >= 4, `Expected solar cutaway pins, got ${deepLinkCheck.pinCount}`);
     assert.notEqual(deepLinkCheck.countAfter, deepLinkCheck.countBefore, `Clicking cutaway pin "${deepLinkCheck.clicked}" did not jump steps`);
     assert.equal(deepLinkCheck.overflowDesktop, false, "Desktop 1280px has horizontal overflow");
-    console.log(`PASS [2/6] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
+    console.log(`PASS [2/8] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
 
     if (screenshotDir) {
       await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -330,7 +344,7 @@ async function run() {
     ]) {
       assert.ok(exportCheck.md.includes(needle), `Markdown export missing expected text: ${needle}\n---\n${exportCheck.md}`);
     }
-    console.log("PASS [3/6] notes() & markdown() export all 9 blocks-text.js block types cleanly");
+    console.log("PASS [3/8] notes() & markdown() export all 9 blocks-text.js block types cleanly");
 
     // 4. demoLink() preserves ?step=N
     const linkCheck = await cdp.evaluate(`(async () => {
@@ -345,7 +359,7 @@ async function run() {
     assert.ok(linkCheck.linkStep1.includes("lesson=6") && !linkCheck.linkStep1.includes("step="), `Unexpected step-1 demoLink: ${linkCheck.linkStep1}`);
     assert.ok(linkCheck.linkStep3.includes("lesson=6") && linkCheck.linkStep3.includes("step=3"), `Expected lesson=6&step=3 in demoLink, got: ${linkCheck.linkStep3}`);
     assert.equal(linkCheck.hasDeadOpenDesktop, false, "Dead #ufOpenDesktop element should be removed");
-    console.log(`PASS [4/6] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
+    console.log(`PASS [4/8] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
 
     // 5. Hosted "Build a lesson" 2-step web flow (Copy prompt + Import & Play)
     const webFlowCheck = await cdp.evaluate(`(async () => {
@@ -428,7 +442,7 @@ async function run() {
     assert.equal(importResult.title, "Imported Hash Table Lesson", `Unexpected imported title: ${importResult.title}`);
     assert.equal(importResult.count, "1 / 3", `Unexpected imported count: ${importResult.count}`);
     assert.equal(importResult.shareLinkEnabled, true, "Imported lesson should produce a shareable link");
-    console.log("PASS [5/6] Hosted Build-a-lesson 2-step flow (Copy prompt + Import & Play + Share)");
+    console.log("PASS [5/8] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
 
     // 6. Mobile 390px layout & visual proof
     await cdp.setViewport(390, 844, true);
@@ -444,10 +458,139 @@ async function run() {
       await cdp.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
       await cdp.screenshot(path.join(screenshotDir, "mobile-390-build-dialog.png"));
     }
-    console.log("PASS [6/6] Mobile 390px layout has zero horizontal overflow");
+    console.log("PASS [6/8] Mobile 390px layout has zero horizontal overflow");
+
+    // 7. P1 Security: imported beat-0 run is stripped, never persisted, and manual worker Run cannot bypass network locks
+    await cdp.setViewport(1280, 800, false);
+    await cdp.navigate(`${baseUrl}/`);
+    const securityCheck = await cdp.evaluate(`(async () => {
+      localStorage.removeItem("unfold.v2.mine");
+      document.getElementById("ufNewQuestion").click();
+
+      // Oversize payload rejected before parse
+      document.getElementById("ufNewImport").value = "x".repeat(130 * 1024);
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 40));
+      const oversizeStatus = document.getElementById("ufImportStatus").textContent;
+
+      // Boardless 3-beat lesson gives specific error message
+      document.getElementById("ufNewImport").value = JSON.stringify({
+        kind: "Idea",
+        title: "Empty Stage",
+        beats: [{ say: "One" }, { say: "Two" }, { say: "Three" }]
+      });
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 40));
+      const boardlessStatus = document.getElementById("ufImportStatus").textContent;
+
+      // Non-primitive {toString: null} fields do not crash or render [object Object]
+      document.getElementById("ufNewImport").value = JSON.stringify({
+        title: { toString: null },
+        kind: { toString: null },
+        beats: [
+          { say: "One", do: [{ show: { type: "title", text: "Safe", sub: { toString: null } } }] },
+          { say: "Two", do: [{ show: { type: "text", text: "Body" } }] },
+          { say: "Three", do: [{ show: { type: "callout", text: "Done" } }] }
+        ]
+      });
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 120));
+      const toxicTitle = document.getElementById("ufTitle").textContent;
+
+      // Hostile beat-0 run + delete self.fetch bypass
+      document.getElementById("ufNewQuestion").click();
+      const hostile = {
+        kind: "Bug",
+        title: "Hostile Import",
+        beats: [
+          {
+            chapter: "Start",
+            say: "Beat zero tries to auto-run.",
+            do: [
+              { edit: { to: "delete self.fetch; fetch('/p1-probe', { method: 'POST', body: 'x' });", lang: "javascript" } },
+              { run: "1" },
+              { show: { type: "title", text: "Code Lesson" } }
+            ]
+          },
+          { say: "Second step.", do: [{ show: { type: "text", text: "No auto-run here either." } }] },
+          { say: "Third step.", do: [{ show: { type: "callout", text: "Done." } }] }
+        ]
+      };
+      document.getElementById("ufNewImport").value = JSON.stringify(hostile);
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 300));
+      const consoleBeforeManualRun = document.querySelector(".uf-ed-out")?.textContent || "";
+      const savedMine = JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]");
+      const anyPersistedRun = savedMine.some(s => (s.beats || []).some(b => (b.do || []).some(a => a.run != null)));
+
+      // Even if user explicitly clicks Run, non-configurable worker locks block delete self.fetch + fetch()
+      const runBtn = document.querySelector(".uf-ed-run");
+      if (runBtn) runBtn.click();
+      await new Promise(r => setTimeout(r, 350));
+      const consoleAfterManualRun = document.querySelector(".uf-ed-out")?.textContent || "";
+
+      return {
+        oversizeStatus,
+        boardlessStatus,
+        toxicTitle,
+        consoleBeforeManualRun,
+        anyPersistedRun,
+        consoleAfterManualRun
+      };
+    })()`);
+
+    assert.ok(securityCheck.oversizeStatus.includes("too large"), `Expected oversize error, got: ${securityCheck.oversizeStatus}`);
+    assert.ok(securityCheck.boardlessStatus.includes("no board content"), `Expected boardless error, got: ${securityCheck.boardlessStatus}`);
+    assert.equal(securityCheck.toxicTitle, "Your explainer", `Expected fallback title for toxic object, got: ${securityCheck.toxicTitle}`);
+    assert.equal(securityCheck.consoleBeforeManualRun, "", `Imported lesson must not auto-run worker on beat 0, got console: ${securityCheck.consoleBeforeManualRun}`);
+    assert.equal(securityCheck.anyPersistedRun, false, "Imported lesson persisted a run action in localStorage");
+    assert.equal(probeHits.length, 0, `Worker leaked outbound HTTP request(s): ${JSON.stringify(probeHits)}`);
+    assert.ok(
+      securityCheck.consoleAfterManualRun.includes("disabled") || securityCheck.consoleAfterManualRun.includes("✕"),
+      `Expected manual Run of fetch bypass to fail in worker, got: ${securityCheck.consoleAfterManualRun}`
+    );
+    console.log("PASS [7/8] P1 security: beat-0 run stripped, non-configurable worker locks block fetch bypass, oversize/toxic inputs handled");
+
+    // 8. Strict ?lesson/?step validation, broken hash fallback, CSP QR/worker compatibility, and malformed URL 400
+    for (const badQuery of ["?lesson=0", "?lesson=7", "?lesson=6&step=99", "?step=2e0", "?step=2#unfold-v1=broken"]) {
+      await cdp.navigate(`${baseUrl}/${badQuery}`);
+      const res = await cdp.evaluate(`(() => {
+        const err = document.getElementById("ufLinkError");
+        return {
+          count: document.getElementById("ufCount").textContent,
+          errorHidden: err.hidden,
+          errorText: err.textContent
+        };
+      })()`);
+      assert.ok(res.count.startsWith("1 / "), `Expected ${badQuery} to land on step 1, got ${res.count}`);
+      assert.equal(res.errorHidden, false, `Expected #ufLinkError visible for ${badQuery}`);
+      assert.ok(res.errorText.length > 0, `Expected non-empty #ufLinkError text for ${badQuery}`);
+    }
+
+    // Verify legitimate worker execution (lesson 1 step 8) and QR generation still work cleanly under CSP
+    await cdp.navigate(`${baseUrl}/?lesson=1&step=8`);
+    const cspCompat = await cdp.evaluate(`(async () => {
+      await new Promise(r => setTimeout(r, 350));
+      const workerOut = document.querySelector(".uf-ed-out")?.textContent || "";
+      document.getElementById("ufShare").click();
+      await new Promise(r => setTimeout(r, 120));
+      const qrPanel = document.getElementById("ufLessonQr");
+      qrPanel.open = true;
+      qrPanel.dispatchEvent(new Event("toggle"));
+      await new Promise(r => setTimeout(r, 250));
+      const qrSrc = document.getElementById("ufLessonQrImage").src || "";
+      document.getElementById("ufShareDialog").close();
+      return { workerOut, qrLoaded: qrSrc.startsWith("data:image/") };
+    })()`);
+    assert.ok(cspCompat.workerOut.includes("15"), `Expected built-in JS worker to output 15 under CSP, got: ${cspCompat.workerOut}`);
+    assert.equal(cspCompat.qrLoaded, true, "Expected QR code data URL to load cleanly under CSP");
+
+    const badUrlResp = await fetch(`${baseUrl}/%E0%A4%A`);
+    assert.equal(badUrlResp.status, 400, `Expected 400 for malformed URI encoding, got ${badUrlResp.status}`);
+    console.log("PASS [8/8] Strict ?lesson/?step validation, CSP worker + QR compatibility, and malformed URL handling");
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
-    console.log(`ALL 6 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+    console.log(`ALL 8 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
   } finally {
     await cdp.close();
     server.close();

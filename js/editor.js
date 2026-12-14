@@ -49,7 +49,11 @@
     'var a=[];for(var i=0;i<arguments.length;i++)a.push(f(arguments[i]));post({t:"log",k:k,v:a.join(" ")})}}' +
     'var c=self.console||{};c.log=mk("log");c.info=mk("log");c.debug=mk("log");c.warn=mk("warn");c.error=mk("error");' +
     'try{self.console=c}catch(e){}' +
-    'try{self.fetch=self.XMLHttpRequest=self.WebSocket=self.EventSource=self.importScripts=undefined}catch(e){}' +
+    'var blk=["fetch","XMLHttpRequest","WebSocket","EventSource","importScripts","caches","indexedDB"];' +
+    'function deny(){throw new Error("Network and storage access is disabled in Unfold.")}' +
+    'for(var o=self;o&&o!==Object.prototype;o=Object.getPrototypeOf(o)){' +
+    'for(var bi=0;bi<blk.length;bi++){var bk=blk[bi];' +
+    'if(bk in o){try{Object.defineProperty(o,bk,{get:deny,set:deny,configurable:false,enumerable:false})}catch(e){try{o[bk]=undefined}catch(e2){}}}}}' +
     'self.__uf_fmt=f;self.__uf_post=function(t,v){post({t:t,v:v})}})();\n';
 
   const norm = v => String(v == null ? "" : v).replace(/\r\n?/g, "\n").slice(0, MAX_TEXT);

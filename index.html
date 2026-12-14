@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' https://trepp-labs.github.io;">
 <title>Unfold Explainer Player</title>
 <meta name="description" content="Playable explanations that build in front of you: narrated steps, live code you can edit and run, and diagrams. Pause anywhere and ask about it.">
 <meta property="og:type" content="website">
@@ -76,7 +77,7 @@
     <form method="dialog" class="uf-share-header"><h2 id="ufNewTitle">Build a lesson</h2><button class="uf-btn">Close</button></form>
     <form id="ufNewForm">
       <label for="ufNewText">What would you like to know?</label>
-      <textarea id="ufNewText" rows="5" required autofocus aria-describedby="ufNewCount"></textarea>
+      <textarea id="ufNewText" rows="5" required aria-describedby="ufNewCount"></textarea>
       <span class="uf-share-note" id="ufNewCount" hidden></span>
       <button class="uf-btn uf-primary" type="submit">Build lesson</button>
     </form>
@@ -94,7 +95,7 @@
         <label for="ufNewImport">2. Paste lesson JSON from Claude or ChatGPT</label>
         <textarea id="ufNewImport" rows="5" placeholder='{"kind":"Idea","title":"...","beats":[...]}' spellcheck="false"></textarea>
         <div class="uf-new-actions">
-          <button class="uf-btn uf-primary" id="ufImportPlay" type="submit">Import &amp; Play</button>
+          <button class="uf-btn uf-primary" id="ufImportPlay" type="submit">Import lesson</button>
         </div>
         <p class="uf-share-note" id="ufImportStatus" role="status" aria-atomic="true"></p>
       </form>

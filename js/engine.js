@@ -2,7 +2,20 @@
 (function () {
   const U = window.Unfold;
   /* ---------- scripts written by Claude ---------- */
-  const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const str = (v, n) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "").slice(0, n);
+  const STRICT_POS_INT = /^[1-9][0-9]*$/;
+  function parsePositiveInt(raw) {
+    if (typeof raw !== "string" || !STRICT_POS_INT.test(raw)) return null;
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 1 ? n : null;
+  }
+  function stripRunActions(lesson) {
+    if (!lesson || !Array.isArray(lesson.beats)) return lesson;
+    for (const beat of lesson.beats) {
+      if (Array.isArray(beat.do)) beat.do = beat.do.filter(action => action.run == null);
+    }
+    return lesson;
+  }
   const LANGS = ["javascript", "python", "htmlmixed", "css", "clike"];
   function cleanAction(a) {
     if (!a || typeof a !== "object") return null;
@@ -70,7 +83,7 @@ ${material.trim().slice(0, 12000)}`;
     return lesson;
   }
 
-  U.generation = {prompt, parseResponse, parseScript, cleanScript, cleanAction};
+  U.generation = {prompt, parseResponse, parseScript, cleanScript, cleanAction, stripRunActions, parsePositiveInt};
   if (typeof document === "undefined") return;
 
   const util = U.util, el = util.el;
@@ -874,25 +887,59 @@ ${material.trim().slice(0, 12000)}`;
   player.style.setProperty("--uf-rate", String(1 / speed));
   async function openInitialLesson() {
     const params = new URLSearchParams(location.search);
-    const linkedLesson = Number(params.get("lesson")) - 1, linkedStep = Number(params.get("step")) - 1;
+    const lessonParam = params.get("lesson"), stepParam = params.get("step");
     const draft = params.get("question");
-    let index = Number.isInteger(linkedLesson) && linkedLesson >= 0 && linkedLesson < U.builtinLessons.length ? linkedLesson : 0;
+    const showLinkError = message => {
+      const error = $("ufLinkError");
+      error.textContent = message;
+      error.hidden = false;
+    };
+    let index = 0, targetStep = 0;
     if (U.isSharedLessonLink(location.hash)) {
       try {
-        const lesson = cleanScript(await U.readSharedLesson(location.hash));
+        const lesson = stripRunActions(cleanScript(await U.readSharedLesson(location.hash)));
         lesson.mine = false;
         lesson.shared = true;
         // A URL can carry sample code for viewing, but it must never start a worker.
-        for (const beat of lesson.beats) beat.do = beat.do.filter(action => action.run == null);
         index = scripts.push(lesson) - 1;
+        if (stepParam != null) {
+          const parsedStep = parsePositiveInt(stepParam);
+          if (parsedStep == null || parsedStep > lesson.beats.length) {
+            showLinkError("That step link is out of range. Showing step 1 instead.");
+          } else {
+            targetStep = parsedStep - 1;
+          }
+        }
       } catch {
-        const error = $("ufLinkError");
-        error.textContent = "This shared lesson link could not be opened.";
-        error.hidden = false;
+        showLinkError("This shared lesson link could not be opened.");
+      }
+    } else {
+      let linkInvalid = false;
+      if (lessonParam != null) {
+        const parsedLesson = parsePositiveInt(lessonParam);
+        if (parsedLesson == null || parsedLesson > U.builtinLessons.length) {
+          linkInvalid = true;
+        } else {
+          index = parsedLesson - 1;
+        }
+      }
+      if (!linkInvalid && stepParam != null) {
+        const parsedStep = parsePositiveInt(stepParam);
+        const beatCount = scripts[index]?.beats?.length || 0;
+        if (parsedStep == null || parsedStep > beatCount) {
+          linkInvalid = true;
+        } else {
+          targetStep = parsedStep - 1;
+        }
+      }
+      if (linkInvalid) {
+        index = 0;
+        targetStep = 0;
+        showLinkError("That lesson or step link is invalid. Showing the first lesson instead.");
       }
     }
     await load(index, false);
-    if (Number.isInteger(linkedStep) && linkedStep > 0 && linkedStep < beats().length) await step(linkedStep, false);
+    if (targetStep > 0 && targetStep < beats().length) await step(targetStep, false);
     if (draft) {
       // A question handed over from the hosted player becomes this step's saved draft.
       question.value = draft.slice(0, question.maxLength);
@@ -902,8 +949,9 @@ ${material.trim().slice(0, 12000)}`;
       try { history.replaceState(history.state, "", url); } catch {}
     }
     const buildState = () => (sample || desktopAnswers) ? "ready" : desktopBuildState;
-    const refreshBuild = U.setupNewQuestion(() => sample, buildState, () => playing ? pause() : quiet(), async text => {
+    const refreshBuild = U.setupNewQuestion(() => sample, buildState, () => playing ? pause() : quiet(), async (text, options) => {
       const lesson = parseScript(text);
+      if (options?.allowRun !== true) stripRunActions(lesson);
       scripts.push(lesson);
       saveMine();
       await load(scripts.length - 1, false);

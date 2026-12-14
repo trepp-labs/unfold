@@ -89,6 +89,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
     };
   }
   if (importForm) {
+    const IMPORT_LIMIT = 128 * 1024;
     importForm.onsubmit = async event => {
       event.preventDefault();
       const raw = importField.value.trim();
@@ -97,10 +98,15 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
         importField.focus();
         return;
       }
+      if (raw.length > IMPORT_LIMIT) {
+        importStatus.textContent = "That lesson JSON is too large to import (limit is 128 KB).";
+        importField.focus();
+        return;
+      }
       importBtn.disabled = true;
       importStatus.textContent = "";
       try {
-        await openLesson(raw);
+        await openLesson(raw, {imported: true});
         importField.value = "";
         importStatus.textContent = "";
         dialog.close();
@@ -108,6 +114,8 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
       } catch (error) {
         importStatus.textContent = error?.message === "too short" ?
           "That lesson needs at least 3 beats. Paste the full JSON object." :
+          error?.message === "Generated lesson has no board content or code." ?
+          "That lesson has no board content or code to display. Paste the full JSON object." :
           "Could not read that lesson JSON. Paste the full JSON object returned by Claude or ChatGPT.";
       } finally {
         importBtn.disabled = false;
@@ -163,7 +171,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
         if (!response.ok) throw plain(result.error || "Desktop Unfold could not build the lesson. Try again.");
       }
       if (!stillOpen()) return;
-      await openLesson(result.text);
+      await openLesson(result.text, {allowRun: true});
       if (!stillOpen()) return;
       if (field.value.trim() === question) field.value = "";
       answer.textContent = "";

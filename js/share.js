@@ -236,8 +236,8 @@
         );
         return [fence, text, fence].join("\n");
       }
-      const escaped = U.util.esc(text).replace(/\s*\n\s*/g, " ")
-        .replace(/[\\\x60*_{}[\]#!~|>+-]/g, "\\$&");
+      const escaped = String(text == null ? "" : text).replace(/\s*\n\s*/g, " ")
+        .replace(/[\\\x60*_{}[\]#!~|<>+-]/g, "\\$&");
       return (headings[tag] || "") + escaped;
     }).join("\n\n") + "\n";
   }
