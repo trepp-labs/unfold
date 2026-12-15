@@ -263,7 +263,187 @@
     }).join("\n\n") + "\n";
   }
 
-  U.share = {notes, markdown};
+  function sanitizeForExport(lesson) {
+    const clean = U.generation?.cleanScript
+      ? U.generation.stripRunActions(U.generation.cleanScript({ ...lesson, shared: true }))
+      : {
+          kind: String(lesson?.kind || "Idea"),
+          title: String(lesson?.title || "Unfold Lesson"),
+          beats: Array.isArray(lesson?.beats) ? lesson.beats : [],
+        };
+    return { kind: clean.kind, title: clean.title, beats: clean.beats };
+  }
+
+  function escapeJsonForScript(obj) {
+    return JSON.stringify(obj)
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e")
+      .replace(/&/g, "\\u0026")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+  }
+
+  function standaloneHtml(lesson) {
+    const data = sanitizeForExport(lesson);
+    const titleEsc = U.util.esc(data.title);
+    const jsonPayload = escapeJsonForScript(data);
+    return [
+      "<!DOCTYPE html>",
+      '<html lang="en">',
+      "<head>",
+      '<meta charset="utf-8">',
+      '<meta name="viewport" content="width=device-width, initial-scale=1">',
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">`,
+      `<title>${titleEsc} — Unfold</title>`,
+      "<style>",
+      ":root{color-scheme:dark;--bg:#060a14;--stage:#0b1120;--panel:#111a2e;--panel2:#16213a;--ink:#eaf0fb;--soft:#9aa8c7;--rule:#24304f;--accent:#7fa8ff;--accent-ink:#06122e;--mark:#ffd84a;--mark-ink:#2b2100;--good:#5fd3a2;--warn:#f2bd62;--bad:#ff7d86}",
+      "*{box-sizing:border-box}[hidden]{display:none!important}",
+      "body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}",
+      ".wrap{max-width:980px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:14px}",
+      ".player{background:var(--panel);border:1px solid var(--rule);border-radius:12px;overflow:hidden}",
+      ".head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--rule)}",
+      ".kind{font:600 11px/1 ui-monospace,Menlo,monospace;text-transform:uppercase;letter-spacing:.1em;color:var(--accent);border-left:2px solid var(--accent);padding:3px 0 3px 8px}",
+      "h1{margin:0;flex:1 1 200px;font-size:22px;line-height:1.25}",
+      ".chap-tag{font-size:13px;color:var(--soft)}",
+      ".stage{display:grid;grid-template-columns:1fr;min-height:280px;background:var(--stage);border-bottom:1px solid var(--rule)}",
+      ".stage.has-code{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}",
+      ".code-pane{border-right:1px solid var(--rule);padding:16px;overflow:auto;background:#080d1a}",
+      ".code-file{font:600 12px/1.2 ui-monospace,Menlo,monospace;color:var(--soft);margin:0 0 10px}",
+      ".code-pre{margin:0;font:13.5px/1.55 ui-monospace,Menlo,monospace;white-space:pre;overflow-x:auto;color:var(--ink)}",
+      ".board{padding:24px;display:flex;flex-direction:column;justify-content:center;gap:14px;overflow-wrap:anywhere}",
+      ".blk{padding:12px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--panel)}",
+      ".blk.old{opacity:.72}.blk h2{margin:0 0 4px;font-size:24px;line-height:1.2}.blk p{margin:0}",
+      ".blk code{font:13.5px/1.4 ui-monospace,Menlo,monospace;background:var(--panel2);padding:1px 5px;border-radius:4px}",
+      ".blk ul,.blk ol{margin:0;padding-left:20px;display:grid;gap:6px}.blk li.hot{color:var(--mark);font-weight:600}",
+      ".chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0}",
+      ".chips li{padding:4px 10px;border:1px solid var(--rule);border-radius:999px;font-size:13.5px}.chips li.hot{background:var(--mark);color:var(--mark-ink);border-color:transparent;font-weight:600}",
+      ".callout{border-left:3px solid var(--accent)}.callout.good{border-left-color:var(--good)}.callout.warn{border-left-color:var(--warn)}.callout.bad{border-left-color:var(--bad)}",
+      ".label{display:block;font:600 11px/1.2 ui-monospace,Menlo,monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--soft);margin-bottom:6px}",
+      ".big-val{font-size:40px;font-weight:700;line-height:1.1;color:var(--accent)}",
+      "blockquote{margin:0;font-style:italic;border-left:2px solid var(--accent);padding-left:12px}",
+      ".tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th,.tbl td{padding:6px 8px;border-bottom:1px solid var(--rule);text-align:left}.tbl tr.hot{background:var(--panel2);color:var(--mark)}",
+      ".cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp-box{padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--stage)}",
+      ".cmp-box pre{margin:4px 0 0;white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace}",
+      ".caption{display:flex;align-items:flex-start;gap:14px;padding:14px 18px 8px}",
+      ".count{font:12px/1.6 ui-monospace,Menlo,monospace;color:var(--soft);white-space:nowrap}",
+      ".caption p{margin:0;flex:1;font-size:17.5px;line-height:1.45;min-height:2.9em}",
+      ".w-dim{color:var(--soft)}.w-cur{color:var(--ink);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:.18em}",
+      ".timeline{display:flex;gap:10px;padding:4px 18px 8px;overflow-x:auto}",
+      ".chap{flex:1 1 0;min-width:64px;display:flex;flex-direction:column;gap:4px}",
+      ".chap-btn{background:none;border:0;padding:4px 0;text-align:left;font:600 10.5px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+      ".chap-btn[aria-current=true]{color:var(--ink)}",
+      ".segs{display:flex;gap:3px}",
+      ".seg{flex:1;min-width:12px;height:26px;padding:0;background:none;border:0;cursor:pointer;display:grid;align-items:center}",
+      ".seg::before{content:'';display:block;height:8px;border-radius:4px;background:var(--rule)}",
+      ".seg.done::before{background:var(--accent)}.seg.cur::before{height:12px;background:var(--mark)}",
+      ".bar{display:flex;flex-wrap:wrap;gap:8px;padding:8px 18px 16px;align-items:center}",
+      ".btn{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--rule);background:var(--panel2);color:var(--ink);font:600 14px/1 inherit;cursor:pointer}",
+      ".btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;min-width:110px}",
+      ".btn[aria-pressed=true]{background:var(--mark);color:var(--mark-ink);border-color:transparent}",
+      ".btn:disabled{opacity:.45;cursor:not-allowed}.spacer{flex:1}",
+      ".foot{font-size:12.5px;color:var(--soft);text-align:center}",
+      "@media (max-width:760px){.stage.has-code{grid-template-columns:1fr}.code-pane{border-right:0;border-bottom:1px solid var(--rule)}.cmp{grid-template-columns:1fr}.seg,.chap-btn{min-height:44px}}",
+      "@media (prefers-reduced-motion:reduce){*{transition:none!important}}",
+      "</style>",
+      "</head>",
+      "<body>",
+      '<div class="wrap">',
+      '<main class="player" aria-label="Unfold standalone lesson">',
+      '<header class="head"><span class="kind" id="ufKind"></span><h1 id="ufTitle"></h1><span class="chap-tag" id="ufChapter"></span></header>',
+      '<div class="stage" id="ufStage"><div class="code-pane" id="ufCodePane" hidden><p class="code-file" id="ufCodeFile"></p><pre class="code-pre" id="ufCode"></pre></div><div class="board" id="ufBoard"></div></div>',
+      '<div class="caption"><span class="count" id="ufCount">1 / 1</span><p id="ufCaption" aria-live="polite"></p></div>',
+      '<div class="timeline" id="ufTimeline" role="group" aria-label="Chapters and steps"></div>',
+      '<div class="bar">',
+      '<button class="btn primary" id="ufPlay" type="button">Play</button>',
+      '<button class="btn" id="ufBack" type="button">Back</button>',
+      '<button class="btn" id="ufNext" type="button">Next</button>',
+      '<button class="btn" id="ufReplay" type="button">Replay step</button>',
+      '<span class="spacer"></span>',
+      '<button class="btn" id="ufSpeed" type="button">1×</button>',
+      '<button class="btn" id="ufVoice" type="button" aria-pressed="false">Voice off</button>',
+      "</div>",
+      "</main>",
+      '<p class="foot">Exported from Unfold · Works completely offline · Space to play/pause, ←/→ to step</p>',
+      "</div>",
+      `<script type="application/json" id="unfold-data">${jsonPayload}</script>`,
+      "<script>",
+      "(function(){",
+      "'use strict';",
+      "const data=JSON.parse(document.getElementById('unfold-data').textContent);",
+      "const $=id=>document.getElementById(id);",
+      "const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};",
+      "function renderInline(node,s){",
+      "const text=String(s==null?'':s);",
+      "const addCode=(p,ch)=>{let pos=0;for(const m of ch.matchAll(/`([^`]+)`/g)){if(m.index>pos)p.append(document.createTextNode(ch.slice(pos,m.index)));p.append(el('code','',m[1]));pos=m.index+m[0].length;}if(pos<ch.length)p.append(document.createTextNode(ch.slice(pos)));};",
+      "node.textContent='';let pos=0;for(const m of text.matchAll(/\\*\\*([^*]+)\\*\\*/g)){if(m.index>pos)addCode(node,text.slice(pos,m.index));const st=el('strong');addCode(st,m[1]);node.append(st);pos=m.index+m[0].length;}if(pos<text.length)addCode(node,text.slice(pos));return node;",
+      "}",
+      "const beats=data.beats||[];$('ufKind').textContent=data.kind||'Idea';$('ufTitle').textContent=data.title||'Unfold Lesson';",
+      "const hasCode=beats.some(b=>(b.do||[]).some(a=>a.edit));if(hasCode){$('ufStage').classList.add('has-code');$('ufCodePane').hidden=false;}",
+      "const chapters=[];beats.forEach((b,i)=>{if(b.chapter||!chapters.length)chapters.push({name:b.chapter||'Start',from:i,n:0});chapters[chapters.length-1].n++;});",
+      "const tl=$('ufTimeline');chapters.forEach(ch=>{const c=el('div','chap');c.style.flexGrow=ch.n;c.dataset.from=ch.from;c.dataset.n=ch.n;const cb=el('button','chap-btn',ch.name);cb.type='button';cb.onclick=()=>go(ch.from);c.append(cb);const sg=el('div','segs');for(let k=ch.from;k<ch.from+ch.n;k++){const b=el('button','seg');b.type='button';b.dataset.k=k;b.setAttribute('aria-label','Step '+(k+1)+': '+beats[k].say);b.onclick=()=>go(k);sg.append(b);}c.append(sg);tl.append(c);});",
+      "function renderBlock(b){",
+      "const box=el('div','blk');if(!b||typeof b!=='object')return box;",
+      "if(b.type==='title'){box.append(el('h2','',b.text));if(b.sub)box.append(renderInline(el('p'),b.sub));}",
+      "else if(b.type==='text'){box.append(renderInline(el('p'),b.text));}",
+      "else if(b.type==='list'){const lst=el(b.ordered?'ol':'ul');(b.items||[]).forEach((it,i)=>{const li=renderInline(el('li',i===b.hot?'hot':''),it);lst.append(li);});box.append(lst);}",
+      "else if(b.type==='chips'){const ul=el('ul','chips');(b.items||[]).forEach((it,i)=>ul.append(renderInline(el('li',i===b.hot?'hot':''),it)));box.append(ul);}",
+      "else if(b.type==='callout'){box.classList.add('callout');if(b.tone)box.classList.add(b.tone);const names={good:'Remember',warn:'Careful',bad:'Watch out'};box.append(el('span','label',names[b.tone]||'Key idea'),renderInline(el('p'),b.text));}",
+      "else if(b.type==='big'){box.append(el('div','big-val',b.value));if(b.label)box.append(el('span','label',b.label));}",
+      "else if(b.type==='quote'){box.append(renderInline(el('blockquote'),b.text));if(b.by)box.append(el('span','label','— '+b.by));}",
+      "else if(b.type==='table'){const t=el('table','tbl');if(b.head&&b.head.length){const tr=el('tr');b.head.forEach(h=>tr.append(el('th','',h)));t.append(tr);}(b.rows||[]).forEach((r,i)=>{const tr=el('tr',i===b.hot?'hot':'');r.forEach(c=>tr.append(renderInline(el('td'),c)));t.append(tr);});box.append(t);}",
+      "else if(b.type==='compare'){const g=el('div','cmp');[b.left,b.right].forEach(s=>{if(!s)return;const d=el('div','cmp-box');if(s.label)d.append(el('span','label',s.label));d.append(b.mono?el('pre','',s.text):renderInline(el('p'),s.text));g.append(d);});box.append(g);}",
+      "else if(b.type==='snippet'){box.append(el('pre','code-pre',(b.lines||[]).join('\\n')));}",
+      "else if(b.type==='math'){box.append(el('pre','code-pre',(b.lines||[]).map(l=>typeof l==='string'?l:[l.tex,l.note].filter(Boolean).join(' — ')).join('\\n')));}",
+      "else if(b.type==='flow'){box.append(el('p','',(b.nodes||[]).join(' → ')));}",
+      "else if(b.type==='nest'){box.append(el('p','',(b.layers||[]).join(' → ')));}",
+      "else if(b.type==='branch'){box.append(el('span','label','Decision paths'));const m=new Map((b.nodes||[]).map(n=>[n.id,n.label]));(b.edges||[]).forEach(e=>box.append(el('p','',(m.get(e.from)||e.from)+' → '+(m.get(e.to)||e.to)+(e.label?' ('+e.label+')':''))));}",
+      "else if(b.type==='diagram'){box.append(el('span','label',b.title||'Diagram'));(b.parts||[]).forEach(p=>box.append(el('p','',p.label+(p.detail?' — '+p.detail:''))));}",
+      "else if(b.type==='chart'){box.append(el('span','label',b.title||'Chart'));(b.items||[]).forEach(it=>box.append(el('p','',it.label+': '+it.value+(b.unit?' '+b.unit:''))));}",
+      "else if(b.type==='scene'){box.append(el('span','label','Scene'),el('p','',b.caption||b.asset||''));}",
+      "return box;}",
+      "let idx=0,playing=false,tok=0,speed=1,voiceOn=false;const speeds=[1,1.25,1.5,0.75];",
+      "const synth=typeof speechSynthesis!=='undefined'?speechSynthesis:null;",
+      "if(!synth||typeof SpeechSynthesisUtterance==='undefined'){$('ufVoice').disabled=true;$('ufVoice').textContent='Voice unavailable';}",
+      "function stopSpeech(){if(synth)try{synth.cancel();}catch{}}",
+      "function setCap(text,dim){const p=$('ufCaption');p.textContent='';const spans=[];String(text||'').split(/\\s+/).filter(Boolean).forEach((w,i)=>{if(i)p.append(' ');const s=el('span',dim?'w-dim':'',w);p.append(s);spans.push(s);});return spans;}",
+      "function hi(spans,at){spans.forEach((s,i)=>{s.classList.toggle('w-dim',i>at);s.classList.toggle('w-cur',i===at);});}",
+      "function renderAt(k){",
+      "const board=$('ufBoard');board.textContent='';const on=new Map();let first=0;if(!hasCode){for(let j=k;j>0;j--)if(beats[j].chapter){first=j;break;}}let code='',file='';",
+      "for(let j=first;j<=k;j++){if(beats[j].chapter){board.textContent='';on.clear();}for(const a of beats[j].do||[]){if(a.edit){code=a.edit.to||'';file=a.edit.file||'';}else if(a.show){const n=renderBlock(a.show);const old=a.show.id&&on.get(a.show.id);if(old&&old.isConnected)old.replaceWith(n);else board.append(n);if(a.show.id)on.set(a.show.id,n);[...board.children].forEach(c=>c.classList.toggle('old',c!==n));}else if(a.hide&&on.has(a.hide)){on.get(a.hide).remove();on.delete(a.hide);}}}",
+      "if(hasCode){$('ufCode').textContent=code;$('ufCodeFile').textContent=file||'code';}",
+      "}",
+      "function ui(){",
+      "$('ufCount').textContent=(idx+1)+' / '+beats.length;",
+      "$('ufPlay').textContent=playing?'Pause':(idx>=beats.length-1?'Replay':'Play');",
+      "$('ufBack').disabled=idx===0;$('ufNext').disabled=idx>=beats.length-1;",
+      "document.querySelectorAll('.chap').forEach(c=>{const f=+c.dataset.from,n=+c.dataset.n,on=idx>=f&&idx<f+n;c.firstChild.setAttribute('aria-current',on?'true':'false');if(on)$('ufChapter').textContent=c.firstChild.textContent;});",
+      "document.querySelectorAll('.seg').forEach(s=>{const k=+s.dataset.k;s.classList.toggle('done',k<idx);s.classList.toggle('cur',k===idx);});",
+      "}",
+      "function go(k){tok++;playing=false;stopSpeech();idx=Math.max(0,Math.min(beats.length-1,k));renderAt(idx);setCap(beats[idx]?.say||'',false);ui();}",
+      "function speakBeat(text,spans,my){",
+      "const dur=Math.max(1800,(spans.length/2.7)*1000/speed+350);let gotB=false;const t0=performance.now();",
+      "const tick=()=>{if(tok!==my||gotB)return;const f=Math.min(1,(performance.now()-t0)/dur);hi(spans,Math.min(spans.length-1,Math.floor(f*spans.length)));if(f<1)requestAnimationFrame(tick);};requestAnimationFrame(tick);",
+      "if(!voiceOn||!synth)return new Promise(r=>setTimeout(()=>{if(tok===my)spans.forEach(s=>s.classList.remove('w-dim','w-cur'));r(tok===my);},dur));",
+      "return new Promise(r=>{stopSpeech();const u=new SpeechSynthesisUtterance(text);u.rate=speed;const offs=[];const re=/\\S+/g;let m;while((m=re.exec(text))!==null)offs.push(m.index);",
+      "let done=false;const fin=ok=>{if(done)return;done=true;clearTimeout(wd);u.onend=u.onerror=u.onboundary=null;if(tok===my)spans.forEach(s=>s.classList.remove('w-dim','w-cur'));r(ok&&tok===my);};",
+      "u.onboundary=e=>{if(tok!==my||typeof e.charIndex!=='number')return;gotB=true;let w=0;for(let i=0;i<offs.length;i++){if(offs[i]<=e.charIndex)w=i;else break;}hi(spans,w);};",
+      "u.onend=()=>fin(true);u.onerror=()=>fin(false);const wd=setTimeout(()=>fin(true),dur*2+3000);try{synth.speak(u);}catch{fin(false);}});",
+      "}",
+      "async function play(startAt){if(playing)return;playing=true;const my=++tok;let k=startAt!=null?startAt:(idx>=beats.length-1?0:idx);ui();while(playing&&tok===my&&k<beats.length){idx=k;renderAt(idx);ui();const spans=setCap(beats[idx].say,true);const ok=await speakBeat(beats[idx].say,spans,my);if(!ok||tok!==my)return;k++;if(k<beats.length)await new Promise(r=>setTimeout(r,320/speed));}if(tok===my){playing=false;ui();}}",
+      "$('ufPlay').onclick=()=>{if(playing){tok++;playing=false;stopSpeech();setCap(beats[idx]?.say||'',false);ui();}else play(idx>=beats.length-1?0:idx);};",
+      "$('ufBack').onclick=()=>go(idx-1);$('ufNext').onclick=()=>go(idx+1);$('ufReplay').onclick=()=>{tok++;playing=false;play(idx);};",
+      "$('ufSpeed').onclick=()=>{speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];$('ufSpeed').textContent=speed+'×';};",
+      "$('ufVoice').onclick=()=>{voiceOn=!voiceOn;$('ufVoice').setAttribute('aria-pressed',String(voiceOn));$('ufVoice').textContent=voiceOn?'Voice on':'Voice off';if(!voiceOn)stopSpeech();};",
+      "document.addEventListener('keydown',e=>{if(e.key===' '&&!e.target.closest('button')){e.preventDefault();$('ufPlay').click();}else if(e.key==='ArrowRight')go(idx+1);else if(e.key==='ArrowLeft')go(idx-1);});",
+      "const sp=new URLSearchParams(location.search).get('step');const initStep=/^[1-9][0-9]*$/.test(sp||'')?Math.min(beats.length-1,Number(sp)-1):0;go(initStep);",
+      "})();",
+      "</script>",
+      "</body>",
+      "</html>",
+    ].join("\n");
+  }
+
+  U.share = {notes, markdown, sanitizeForExport, standaloneHtml};
 
   U.setupSharing = (currentLesson, currentIndex, pauseSound, currentStep) => {
     const dialog = byId("ufShareDialog"), status = byId("ufShareStatus");
@@ -434,17 +614,32 @@
         qrStatus.textContent = error.message;
       }
     };
-    byId("ufDownloadNotes").onclick = () => {
+    function downloadBlob(content, mime, ext, label) {
       const lesson = currentLesson();
       const filename = lesson.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-      const href = URL.createObjectURL(new Blob([markdown(notes(lesson))], {type: "text/markdown;charset=utf-8"}));
+      const href = URL.createObjectURL(new Blob([content], {type: mime}));
       const link = document.createElement("a");
       link.href = href;
-      link.download = (filename || "unfold-lesson") + ".md";
+      link.download = (filename || "unfold-lesson") + ext;
       link.click();
       setTimeout(() => URL.revokeObjectURL(href), 1000);
-      status.textContent = "Markdown download started.";
+      status.textContent = label + " download started.";
+    }
+    byId("ufDownloadNotes").onclick = () => {
+      downloadBlob(markdown(notes(currentLesson())), "text/markdown;charset=utf-8", ".md", "Markdown");
     };
+    const downloadJsonBtn = byId("ufDownloadJson");
+    if (downloadJsonBtn) {
+      downloadJsonBtn.onclick = () => {
+        downloadBlob(JSON.stringify(sanitizeForExport(currentLesson()), null, 2) + "\n", "application/json;charset=utf-8", ".unfold.json", "Lesson JSON");
+      };
+    }
+    const downloadHtmlBtn = byId("ufDownloadHtml");
+    if (downloadHtmlBtn) {
+      downloadHtmlBtn.onclick = () => {
+        downloadBlob(standaloneHtml(currentLesson()), "text/html;charset=utf-8", ".html", "Standalone HTML");
+      };
+    }
     window.addEventListener("beforeprint", printNotes);
     byId("ufPrintNotes").onclick = () => {
       dialog.close();

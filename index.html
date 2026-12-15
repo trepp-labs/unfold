@@ -50,6 +50,7 @@
 <script defer src="js/demo-book.js"></script>
 <script defer src="audio/demo-narration.js"></script>
 <script defer src="js/share.js"></script>
+<script defer src="js/studio.js"></script>
 <script defer src="js/new-question.js"></script>
 <script defer src="js/demo-star.js"></script>
 <script defer src="js/engine.js"></script>
@@ -89,11 +90,27 @@
         </div>
         <textarea class="uf-new-fallback" id="ufPromptFallback" rows="3" readonly hidden aria-label="Generated prompt"></textarea>
       </div>
-      <form class="uf-new-step" id="ufNewImportForm">
-        <label for="ufNewImport">2. Paste lesson JSON from Claude or ChatGPT</label>
-        <textarea id="ufNewImport" rows="5" placeholder='{"kind":"Idea","title":"...","beats":[...]}' spellcheck="false"></textarea>
+      <form class="uf-new-step" id="ufNewImportForm" novalidate>
+        <label for="ufNewImport">2. Paste lesson JSON or Markdown notes</label>
+        <div class="uf-studio-tools">
+          <button class="uf-btn uf-studio-util" id="ufStudioUpload" type="button" aria-label="Open a .json or .md file">Open file</button>
+          <button class="uf-btn uf-studio-util" id="ufStudioSampleMd" type="button">Try Markdown</button>
+          <button class="uf-btn uf-studio-util" id="ufStudioSampleJson" type="button">Try JSON</button>
+          <input type="file" id="ufStudioFile" accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain" hidden>
+        </div>
+        <textarea id="ufNewImport" rows="5" placeholder='Paste JSON {"kind":"Idea","title":"...","beats":[...]} or Markdown (# Title, ## Chapter, bullets, ```code```)' spellcheck="false" aria-invalid="false"></textarea>
+        <div class="uf-studio-issues" id="ufStudioIssues" role="alert" hidden></div>
+        <section class="uf-studio-preview" id="ufStudioPreview" aria-label="Live lesson preview" hidden>
+          <div class="uf-studio-meta">
+            <span class="uf-studio-badge" id="ufStudioBadge"></span>
+            <span class="uf-studio-stats" id="ufStudioStats"></span>
+          </div>
+          <strong class="uf-studio-title" id="ufStudioTitle"></strong>
+          <ul class="uf-studio-warnings" id="ufStudioWarnings" hidden></ul>
+          <ol class="uf-studio-outline" id="ufStudioOutline"></ol>
+        </section>
         <div class="uf-new-actions">
-          <button class="uf-btn uf-primary" id="ufImportPlay" type="submit">Import lesson</button>
+          <button class="uf-btn uf-primary" id="ufImportPlay" type="submit">Import &amp; play</button>
         </div>
         <p class="uf-share-note" id="ufImportStatus" role="status" aria-atomic="true"></p>
       </form>
@@ -239,7 +256,9 @@
       <p class="uf-share-note" id="ufShareNote"></p>
       <p class="uf-share-note" id="ufShortNote" hidden>Creating a short link publishes an encrypted copy. Anyone with the link can open it.</p>
       <a class="uf-btn" id="ufEmailNotes">Open email draft</a>
-      <div class="uf-share-files" role="group" aria-label="Lesson notes">
+      <div class="uf-share-files" role="group" aria-label="Portable lesson exports">
+        <button class="uf-btn" type="button" id="ufDownloadHtml">Download standalone HTML</button>
+        <button class="uf-btn" type="button" id="ufDownloadJson">Download JSON</button>
         <button class="uf-btn" type="button" id="ufDownloadNotes">Download Markdown</button>
         <button class="uf-btn" type="button" id="ufPrintNotes">Print / Save as PDF</button>
       </div>

@@ -182,14 +182,50 @@ ${material.trim().slice(0, 12000)}`;
     return {key, maxSaved, read, save};
   }
 
+  function computeWordOffsets(text) {
+    const strText = String(text == null ? "" : text);
+    const offsets = [];
+    const re = /\S+/g;
+    let m;
+    while ((m = re.exec(strText)) !== null) offsets.push(m.index);
+    return offsets;
+  }
+  function wordIndexForChar(offsets, charIndex) {
+    if (!offsets || !offsets.length) return 0;
+    let idx = 0;
+    for (let i = 0; i < offsets.length; i++) {
+      if (offsets[i] <= charIndex) idx = i;
+      else break;
+    }
+    return idx;
+  }
+
   function createBrowserVoice(synth, UtteranceCtor, options = {}) {
     if (!synth || typeof synth.speak !== "function" || typeof UtteranceCtor !== "function") return null;
     let cancelUtterance = null;
     // Pin the active utterance so WebKit/Safari cannot GC it before onend fires.
     let activeUtterance = null;
+    let preferredVoice = null;
     const defaultLang = options.lang || "en";
+    const pickVoice = () => {
+      if (typeof synth.getVoices !== "function") return null;
+      try {
+        const voices = synth.getVoices() || [];
+        if (!voices.length) return null;
+        const langPrefix = ((typeof document !== "undefined" && document.documentElement?.lang) || defaultLang).split(/[-_]/)[0].toLowerCase();
+        const matching = voices.filter(v => v && typeof v.lang === "string" && v.lang.toLowerCase().startsWith(langPrefix));
+        preferredVoice = matching.find(v => v.localService) || matching[0] || voices.find(v => v && v.localService) || voices[0] || null;
+      } catch {
+        preferredVoice = null;
+      }
+      return preferredVoice;
+    };
+    pickVoice();
+    if (typeof synth.addEventListener === "function") {
+      try { synth.addEventListener("voiceschanged", pickVoice); } catch {}
+    }
     return {
-      speak(text, {rate = 1} = {}) {
+      speak(text, {rate = 1, onWord} = {}) {
         this.stop();
         return new Promise(resolve => {
           let utterance;
@@ -197,10 +233,13 @@ ${material.trim().slice(0, 12000)}`;
             utterance = new UtteranceCtor(text);
             utterance.rate = rate;
             utterance.lang = (typeof document !== "undefined" && document.documentElement?.lang) || defaultLang;
+            const voice = preferredVoice || pickVoice();
+            if (voice) utterance.voice = voice;
           } catch {
             resolve(false);
             return;
           }
+          const offsets = typeof onWord === "function" ? computeWordOffsets(text) : null;
           const watchdogMs = typeof options.watchdogMs === "function"
             ? options.watchdogMs(text, rate)
             : Number.isFinite(options.watchdogMs)
@@ -212,7 +251,7 @@ ${material.trim().slice(0, 12000)}`;
             if (settledVoice) return;
             settledVoice = true;
             if (timer != null) { clearTimeout(timer); timer = null; }
-            utterance.onend = utterance.onerror = null;
+            utterance.onend = utterance.onerror = utterance.onboundary = null;
             if (activeUtterance === utterance) activeUtterance = null;
             if (cancelUtterance === cancelThis) cancelUtterance = null;
             if (shouldCancel) { try { synth.cancel?.(); } catch {} }
@@ -221,6 +260,12 @@ ${material.trim().slice(0, 12000)}`;
           const cancelThis = () => finish(false, false);
           activeUtterance = utterance;
           cancelUtterance = cancelThis;
+          if (offsets && offsets.length) {
+            utterance.onboundary = event => {
+              if (settledVoice || typeof event?.charIndex !== "number") return;
+              onWord(wordIndexForChar(offsets, event.charIndex));
+            };
+          }
           utterance.onend = () => finish(true, false);
           utterance.onerror = () => finish(false, false);
           timer = setTimeout(() => finish(false, true), watchdogMs);
@@ -243,7 +288,8 @@ ${material.trim().slice(0, 12000)}`;
 
   U.generation = {
     prompt, parseResponse, parseScript, cleanScript, cleanAction, stripRunActions,
-    parsePositiveInt, lessonFingerprint, createMineStore, createBrowserVoice
+    parsePositiveInt, lessonFingerprint, createMineStore, createBrowserVoice,
+    computeWordOffsets, wordIndexForChar
   };
   if (typeof document === "undefined") return;
 
@@ -596,14 +642,43 @@ ${material.trim().slice(0, 12000)}`;
     });
     return words;
   }
-  function revealWords(words, ms, my) {
+  function sentenceRangeFor(words, activeIdx) {
+    if (!words.length || activeIdx < 0) return [0, -1];
+    let start = 0;
+    for (let i = activeIdx - 1; i >= 0; i--) {
+      if (/[.!?]["”’)\]]*$/.test(words[i].textContent)) { start = i + 1; break; }
+    }
+    let end = words.length - 1;
+    for (let i = activeIdx; i < words.length; i++) {
+      if (/[.!?]["”’)\]]*$/.test(words[i].textContent)) { end = i; break; }
+    }
+    return [start, end];
+  }
+  function highlightWord(words, activeIdx) {
+    if (!words.length) return;
+    const clamped = clamp(activeIdx, 0, words.length - 1);
+    const [sentStart, sentEnd] = sentenceRangeFor(words, clamped);
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      w.classList.toggle("uf-w-dim", i > clamped);
+      w.classList.toggle("uf-w-current", i === clamped);
+      w.classList.toggle("uf-w-sent", i >= sentStart && i <= sentEnd && i <= clamped);
+    }
+  }
+  function revealWords(words, ms, my, shouldPause) {
+    if (!words.length) return;
     const t0 = performance.now();
-    let revealed = 0;
+    let lastIdx = -1;
     (function tick() {
       if (my !== token) return;
-      const n = Math.min(words.length, Math.ceil((performance.now() - t0) / ms * words.length));
-      while (revealed < n) words[revealed++].classList.remove("uf-w-dim");
-      if (n < words.length) requestAnimationFrame(tick);
+      if (shouldPause && shouldPause()) return;
+      const frac = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
+      const activeIdx = Math.min(words.length - 1, Math.floor(frac * words.length));
+      if (activeIdx !== lastIdx) {
+        lastIdx = activeIdx;
+        highlightWord(words, activeIdx);
+      }
+      if (frac < 1) requestAnimationFrame(tick);
     })();
   }
   function quiet() {
@@ -617,12 +692,12 @@ ${material.trim().slice(0, 12000)}`;
     voiceButton.setAttribute("aria-pressed", String(voiceOn));
     voiceButton.textContent = voiceButton.disabled ? "Voice unavailable" : voiceOn ? "Voice on" : "Voice off";
   }
-  function speak(text, beat = idx) {
+  function speak(text, beat = idx, onWord = null) {
     const backend = voiceBackend(beat);
     if (!voiceOn || !backend) return null;
     const rate = clamp(speed, 0.7, 1.5);
     if (backend === recordedVoice) return backend.speak(text, {rate, beat});
-    return backend.speak(text, {rate}).then(result => result !== false, error => {
+    return backend.speak(text, {rate, onWord}).then(result => result !== false, error => {
       if (backend === desktopVoice && error?.name !== "AbortError") $("ufHint").textContent = "Kokoro narration is unavailable.";
       if (error?.code === "not_granted" && tts === backend) {
         tts = null;
@@ -668,7 +743,13 @@ ${material.trim().slice(0, 12000)}`;
     const words = setCaption(beat.say, true);
     const timing = U.demoNarration?.[cur]?.[i], actions = beat.do || [];
     const usingRecording = timing && voiceOn && voiceBackend(i) === recordedVoice;
-    const speaking = speak(beat.say);
+    let gotBoundary = false;
+    const onWord = timing ? null : wordIdx => {
+      if (my !== token) return;
+      gotBoundary = true;
+      highlightWord(words, wordIdx);
+    };
+    const speaking = speak(beat.say, i, onWord);
     let media = usingRecording && await demoAudioStarted;
     if (my !== token) return false;
     let offset = 0, anchor = performance.now();
@@ -690,7 +771,8 @@ ${material.trim().slice(0, 12000)}`;
     ctx.speed *= squeeze;
     player.style.setProperty("--uf-rate", String(1 / ctx.speed));
     if (timing) showCue(words, timing[1], elapsed, my);
-    else revealWords(words, util.reduced ? 1 : duration / rate, my);
+    else if (util.reduced) words.forEach(word => word.classList.remove("uf-w-dim", "uf-w-current", "uf-w-sent"));
+    else revealWords(words, duration / rate, my, () => gotBoundary);
     if (beat.chapter) {
       if (i > 0) await clearBoardAnimated(ctx);
       else clearBoard();
@@ -710,7 +792,7 @@ ${material.trim().slice(0, 12000)}`;
     if (my !== token) return false;
     if (!spoken) await sleep(Math.max(0, (duration - elapsed()) / rate));
     if (my !== token) return false;
-    words.forEach(word => word.classList.remove("uf-w-dim", "uf-w-current"));
+    words.forEach(word => word.classList.remove("uf-w-dim", "uf-w-current", "uf-w-sent"));
     settled = true;
     savePlace();
     return true;
@@ -776,7 +858,11 @@ ${material.trim().slice(0, 12000)}`;
     const tl = $("ufTimeline"); tl.textContent = "";
     chapters().forEach(ch => {
       const c = el("div", "uf-chap"); c.style.flexGrow = ch.n; c.dataset.from = ch.from; c.dataset.n = ch.n;
-      c.append(el("span", "uf-chap-name", ch.name));
+      const chapBtn = el("button", "uf-chap-name", ch.name);
+      chapBtn.type = "button";
+      chapBtn.setAttribute("aria-label", `Jump to chapter ${ch.name} (Step ${ch.from + 1})`);
+      chapBtn.onclick = () => step(ch.from, true);
+      c.append(chapBtn);
       const segs = el("div", "uf-segs");
       for (let k = ch.from; k < ch.from + ch.n; k++) {
         const b = el("button", "uf-seg"); b.type = "button"; b.dataset.k = k;
@@ -786,6 +872,41 @@ ${material.trim().slice(0, 12000)}`;
         segs.append(b);
       }
       c.append(segs); tl.append(c);
+    });
+  }
+  /* Pointer-scrub across timeline segments for effortless seeking on desktop and touch. */
+  {
+    const tl = $("ufTimeline");
+    let scrubbing = false;
+    let lastScrubStep = -1;
+    const stepFromPoint = (clientX, clientY) => {
+      const hit = document.elementFromPoint(clientX, clientY)?.closest?.("#ufTimeline .uf-seg");
+      return hit ? Number(hit.dataset.k) : -1;
+    };
+    tl.addEventListener("pointerdown", event => {
+      if (event.button !== 0 && event.pointerType === "mouse") return;
+      const seg = event.target.closest?.(".uf-seg");
+      if (!seg) return;
+      scrubbing = true;
+      lastScrubStep = Number(seg.dataset.k);
+    });
+    tl.addEventListener("pointermove", event => {
+      if (!scrubbing) return;
+      const k = stepFromPoint(event.clientX, event.clientY);
+      if (k >= 0 && k !== lastScrubStep) {
+        lastScrubStep = k;
+        step(k, false);
+      }
+    });
+    const endScrub = () => { scrubbing = false; lastScrubStep = -1; };
+    window.addEventListener("pointerup", endScrub);
+    window.addEventListener("pointercancel", endScrub);
+    tl.addEventListener("keydown", event => {
+      const segs = [...tl.querySelectorAll(".uf-seg")];
+      const pos = segs.indexOf(document.activeElement);
+      if (pos < 0) return;
+      if (event.key === "Home") { event.preventDefault(); segs[0]?.focus(); step(0, false); }
+      else if (event.key === "End") { event.preventDefault(); segs[segs.length - 1]?.focus(); step(segs.length - 1, false); }
     });
   }
   async function jumpToLayer(layer, source) {
@@ -831,7 +952,13 @@ ${material.trim().slice(0, 12000)}`;
     let chName = "";
     document.querySelectorAll("#ufTimeline .uf-chap").forEach(c => {
       const from = +c.dataset.from, on = at >= from && at < from + (+c.dataset.n);
-      c.classList.toggle("uf-chap-cur", on); if (on) chName = c.firstChild.textContent;
+      c.classList.toggle("uf-chap-cur", on);
+      const chapBtn = c.firstChild;
+      if (chapBtn && chapBtn.nodeType === 1) {
+        if (on) chapBtn.setAttribute("aria-current", "true");
+        else chapBtn.removeAttribute("aria-current");
+      }
+      if (on) chName = chapBtn.textContent;
     });
     $("ufChapter").textContent = chName;
     document.querySelectorAll("#ufTimeline .uf-seg").forEach(b => { const k = +b.dataset.k;
@@ -1250,8 +1377,8 @@ ${material.trim().slice(0, 12000)}`;
       try { history.replaceState(history.state, "", url); } catch {}
     }
     const buildState = () => (sample || desktopAnswers) ? "ready" : desktopBuildState;
-    const refreshBuild = U.setupNewQuestion(() => sample, buildState, () => playing ? pause() : quiet(), async (text, options) => {
-      const lesson = parseScript(text);
+    const refreshBuild = U.setupNewQuestion(() => sample, buildState, () => playing ? pause() : quiet(), async (input, options) => {
+      const lesson = typeof input === "string" ? parseScript(input) : cleanScript(input);
       if (options?.allowRun !== true) {
         stripRunActions(lesson);
         lesson.shared = true;
