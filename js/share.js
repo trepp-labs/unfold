@@ -309,7 +309,7 @@
           if (!part || typeof part !== "object") row.append(part ?? "");
           else {
             const span = U.util.el("span");
-            span.innerHTML = U.util.inline(part.rich);   /* inline() escapes the text before adding <strong> and <code> */
+            U.util.renderInline(span, part.rich);
             row.append(...span.childNodes);
           }
         }

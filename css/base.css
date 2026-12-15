@@ -40,12 +40,8 @@ body{
 .uf-logo{
   flex:none;
   font-family:var(--display);font-weight:700;font-size:25px;line-height:1;letter-spacing:-.02em;
-  color:var(--mark-ink);background:var(--mark);
-  padding:6px 11px 7px;border-radius:3px 9px 4px 8px;
-  transform:rotate(-1.6deg);
-  box-shadow:3px 3px 0 color-mix(in srgb,var(--mark) 26%,transparent);
+  display:flex;align-items:center;gap:10px;
 }
-.uf-tag{margin:0;flex:1 1 280px;min-width:0;color:var(--soft);font-size:15px;line-height:1.4;max-width:62ch}
 
 /* ---------- script tabs ---------- */
 .uf-tabs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain;border-bottom:1px solid var(--rule)}
@@ -184,36 +180,6 @@ body{
   font-size:15px;line-height:1.55;color:var(--ink);
 }
 
-/* big play: only before the first play */
-.uf-bigplay{
-  display:none;
-  position:absolute;inset:0;margin:auto;z-index:4;
-  width:92px;height:92px;padding:0;
-  place-items:center;
-  border:0;border-radius:50%;
-  background:var(--accent);color:var(--accent-ink);
-  cursor:pointer;
-  box-shadow:
-    0 0 0 8px color-mix(in srgb,var(--accent) 16%,transparent),
-    0 12px 28px -8px #000;
-  transition:transform calc(180ms * var(--uf-rate)) var(--ease),box-shadow calc(180ms * var(--uf-rate)) var(--ease);
-}
-.uf-bigplay svg{width:40px;height:40px;fill:currentColor;stroke:none;transform:translateX(2px)}
-.uf-player.uf-fresh[data-state="paused"] .uf-bigplay{display:grid}
-.uf-bigplay:hover{
-  transform:scale(1.06);
-  box-shadow:
-    0 0 0 10px color-mix(in srgb,var(--accent) 22%,transparent),
-    0 12px 28px -8px #000;
-}
-.uf-bigplay:active{transform:scale(.98)}
-.uf-bigplay:focus-visible{outline:3px solid var(--ink);outline-offset:5px}
-/* poster scrim behind the big play button */
-.uf-player.uf-fresh[data-state="paused"] .uf-stage::after{
-  content:"";position:absolute;inset:0;z-index:3;pointer-events:none;
-  background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--bg) 78%,transparent) 0,color-mix(in srgb,var(--bg) 46%,transparent) 62%);
-}
-
 /* ---------- caption (subtitle bar) ---------- */
 .uf-caption{
   display:flex;align-items:flex-start;gap:16px;
@@ -243,10 +209,10 @@ body{
 .uf-continue .uf-btn{font-weight:600}
 .uf-continue span{font-size:14px}
 .uf-ask .uf-suggested-question{
-  grid-column:1/-1;justify-self:start;max-width:100%;height:auto;min-height:38px;
+  grid-column:1/-1;justify-self:start;max-width:100%;height:auto;min-height:44px;
   white-space:normal;text-align:left;color:var(--ink)
 }
-.uf-prediction summary{cursor:pointer;font-weight:600}
+.uf-prediction summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .uf-prediction summary:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 .uf-prediction [role="status"]:empty{display:none}
 
@@ -254,7 +220,7 @@ body{
 .uf-checkpoint legend{padding-inline:6px;font-weight:600}
 .uf-checkpoint p{margin:4px 0 10px}
 .uf-checkpoint-options{display:flex;flex-wrap:wrap;gap:6px}
-.uf-checkpoint .uf-btn{height:auto;min-height:40px;max-width:100%;white-space:normal;text-align:left}
+.uf-checkpoint .uf-btn{height:auto;min-height:44px;max-width:100%;white-space:normal;text-align:left}
 #ufSunlightFeedback{color:var(--soft);margin:10px 0}
 
 .uf-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;padding:14px 20px 16px;border-top:1px solid var(--rule)}
@@ -374,7 +340,7 @@ body{
 .uf-primary:focus-visible{outline-color:var(--ink)}
 .uf-primary:disabled:hover{background:var(--accent);border-color:transparent;filter:none}
 /* play / pause glyph drawn in CSS so the engine only sets the label */
-#ufPlay::before{
+#ufPlay::before,#ufBigPlay::before{
   content:"";flex:none;width:11px;height:13px;background:currentColor;
   clip-path:polygon(0 0,100% 50%,0 100%);
 }
@@ -400,15 +366,16 @@ body{
 .uf-share-link,.uf-share-files{display:flex;flex-wrap:wrap;gap:8px}
 .uf-share-link .uf-btn,.uf-share-files .uf-btn{flex:1 1 150px;white-space:normal}
 .uf-share-files{padding-top:8px;border-top:1px solid var(--rule)}
-.uf-share .uf-quiet{justify-self:start;min-height:36px;height:36px;background:none;border-color:transparent;color:var(--soft);font-weight:500;font-size:13px}
+.uf-share .uf-quiet{justify-self:start;min-height:44px;height:auto;background:none;border-color:transparent;color:var(--soft);font-weight:500;font-size:13px}
 .uf-share .uf-quiet:hover{background:var(--panel)}
 .uf-share-input{box-sizing:border-box;width:100%;margin-top:10px;padding:9px;border:1px solid var(--rule);
   border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
 .uf-share-note,.uf-share-status{margin:10px 0 0;color:var(--soft);font-size:13px;line-height:1.4}
+.uf-save-notice{margin:0;color:var(--warn)}
 .uf-share-note:empty,.uf-share-status:empty,.uf-print-notes{display:none}
 .uf-about,.uf-app-access{border-top:1px solid var(--rule);padding-top:12px}
 .uf-app-access{margin-top:12px}
-.uf-about summary,.uf-app-access summary{cursor:pointer;font-weight:600}
+.uf-about summary,.uf-app-access summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .uf-about-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px 26px}
 .uf-about-grid h2{font-size:17px;margin:16px 0 8px}
 .uf-about-grid p{margin:0 0 10px;color:var(--soft);font-size:14px}
@@ -480,7 +447,6 @@ body{
 @media (max-width:820px){
   .uf-page{gap:16px;padding-top:18px;padding-bottom:40px}
   .uf-logo{font-size:22px}
-  .uf-tag{font-size:14px}
 
   /* One scrolling row of tabs keeps the player near the top however many lessons there are. */
   .uf-tabs{gap:6px}
@@ -502,17 +468,17 @@ body{
     min-height:240px;max-height:none;overflow-y:visible;padding:16px 14px;justify-content:flex-start;
   }
   .uf-player[data-layout="board"] .uf-board{padding:20px 14px}
-  .uf-bigplay{width:76px;height:76px}
-  .uf-bigplay svg{width:34px;height:34px}
 
   .uf-caption{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 10px;padding:10px 14px}
-  .uf-count{margin-top:0;line-height:1}
+  .uf-count{justify-self:start;margin-top:0;line-height:1}
   .uf-caption p{grid-column:1/-1;grid-row:2;font-size:17px;min-height:calc(3 * 1.45em)}
   .uf-replay-step{grid-column:2;grid-row:1}
   .uf-ask{padding:12px 14px}
   .uf-timeline{gap:6px;padding:0 14px}
   /* tips span the timeline instead of following a segment */
-  .uf-seg{position:static}
+  .uf-seg{position:static;min-height:44px}
+  .uf-btn{min-height:44px}
+  .uf-icon{min-width:44px}
   .uf-tip,.uf-chap:first-child .uf-tip,.uf-chap:last-child:not(:first-child) .uf-tip{
     left:14px;right:14px;width:auto;max-width:none;transform:translate(0,4px);
   }
@@ -555,18 +521,15 @@ body{
   .uf-player[data-sunlight] .uf-chapter{grid-column:1/-1}
 }
 
-@media (max-width:560px) and (min-height:500px){
-  html{scroll-padding-bottom:156px}
-  /* the sticky bar is covered by scroll-padding-bottom */
-  .uf-caption{scroll-margin-bottom:0}
-  .uf-player:not(:fullscreen):not([data-sunlight]:not(.uf-fresh)) .uf-bar{position:sticky;bottom:0;z-index:7}
+@media (pointer:coarse){
+  .uf-seg{min-height:44px}
 }
 
 /* ---------- motion ---------- */
 @media (prefers-reduced-motion:reduce){
-  .uf-tab,.uf-stage,.uf-board > .uf-block,.uf-bigplay,.uf-w,.uf-ask textarea,.uf-chap-name,
+  .uf-tab,.uf-stage,.uf-board > .uf-block,.uf-w,.uf-ask textarea,.uf-chap-name,
   .uf-seg::before,.uf-tip,.uf-btn,.uf-make textarea{transition:none}
-  .uf-bigplay:hover,.uf-bigplay:active,.uf-btn:active{transform:none}
+  .uf-btn:active{transform:none}
   .uf-tip,.uf-seg:hover .uf-tip,.uf-seg:focus-visible .uf-tip{transform:translate(-50%,0)}
   .uf-chap:first-child .uf-tip,.uf-chap:last-child:not(:first-child) .uf-tip{transform:none}
 }

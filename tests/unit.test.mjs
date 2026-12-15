@@ -364,3 +364,192 @@ test("Markdown notes read back as the same text, bold and code the player shows,
     assert.deepEqual(read, playerRuns(U.util.inline(text)), `case ${n}\ntext: ${text}\nmarkdown: ${exported}`);
   }
 });
+
+function makeLesson(title, extraBeat = "Third beat takeaway.", opts = {}) {
+  return {
+    kind: opts.kind || "Idea",
+    title,
+    ...(opts.shared ? { shared: true } : {}),
+    beats: [
+      { chapter: "Start", say: `${title} beat 1.`, do: [{ show: { type: "title", text: title } }] },
+      { say: `${title} beat 2.`, do: [{ show: { type: "text", text: "Middle step." } }] },
+      { say: `${title} beat 3.`, do: [{ show: { type: "callout", text: extraBeat } }] },
+    ],
+  };
+}
+
+function createSharedStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem(k) { return map.has(k) ? map.get(k) : null; },
+    setItem(k, v) { map.set(k, String(v)); },
+    removeItem(k) { map.delete(k); },
+    _raw: map,
+  };
+}
+
+function createSharedLocks(delayMs = 0) {
+  const queues = new Map();
+  return {
+    request(name, cb) {
+      const prev = queues.get(name) || Promise.resolve();
+      const next = prev.then(async () => {
+        if (delayMs > 0) await new Promise(r => setTimeout(r, delayMs));
+        return await cb({ name, mode: "exclusive" });
+      });
+      queues.set(name, next.catch(() => {}));
+      return next;
+    },
+  };
+}
+
+test("P1-27: two tabs saving lessons without reloading preserve both lessons in both save orders and overlapping saves", async () => {
+  const U = createUnfoldVm();
+  assert.equal(typeof U.generation.createMineStore, "function", "Expected U.generation.createMineStore");
+
+  // Order 1: A then B without reload
+  const storage1 = createSharedStorage();
+  const locks1 = createSharedLocks(5);
+  const seed = U.generation.cleanScript(makeLesson("Old lesson"));
+  storage1.setItem("unfold.v2.mine", JSON.stringify([seed]));
+
+  const tabA = U.generation.createMineStore({ storage: storage1, locks: locks1 });
+  const tabB = U.generation.createMineStore({ storage: storage1, locks: locks1 });
+  assert.deepEqual(Array.from(tabA.read(), l => l.title), ["Old lesson"]);
+  assert.deepEqual(Array.from(tabB.read(), l => l.title), ["Old lesson"]);
+
+  const resA = await tabA.save(makeLesson("Made in tab A", "Beat A.", { shared: true }));
+  const resB = await tabB.save(makeLesson("Made in tab B", "Beat B.", { shared: true }));
+  assert.equal(resA.saved, true);
+  assert.equal(resB.saved, true);
+  assert.deepEqual(Array.from(resB.lessons, l => l.title), ["Old lesson", "Made in tab A", "Made in tab B"]);
+
+  // Fresh reload sees all three lessons and preserves shared read-only flags
+  const reloaded = U.generation.createMineStore({ storage: storage1, locks: locks1 }).read();
+  assert.deepEqual(Array.from(reloaded, l => l.title), ["Old lesson", "Made in tab A", "Made in tab B"]);
+  assert.equal(reloaded[1].shared, true);
+  assert.equal(reloaded[2].shared, true);
+
+  // Reverse order: B then A without reload
+  const storageRev = createSharedStorage({ "unfold.v2.mine": JSON.stringify([seed]) });
+  const locksRev = createSharedLocks(3);
+  const tabR1 = U.generation.createMineStore({ storage: storageRev, locks: locksRev });
+  const tabR2 = U.generation.createMineStore({ storage: storageRev, locks: locksRev });
+  await tabR2.save(makeLesson("Saved first in B", "Beat B."));
+  await tabR1.save(makeLesson("Saved second in A", "Beat A."));
+  assert.deepEqual(
+    Array.from(U.generation.createMineStore({ storage: storageRev, locks: locksRev }).read(), l => l.title),
+    ["Old lesson", "Saved first in B", "Saved second in A"]
+  );
+
+  // Order 2: overlapping concurrent saves (B and A race)
+  const storage2 = createSharedStorage({ "unfold.v2.mine": JSON.stringify([seed]) });
+  const locks2 = createSharedLocks(10);
+  const tabC = U.generation.createMineStore({ storage: storage2, locks: locks2 });
+  const tabD = U.generation.createMineStore({ storage: storage2, locks: locks2 });
+  const [resD, resC] = await Promise.all([
+    tabD.save(makeLesson("Concurrent D", "Beat D.")),
+    tabC.save(makeLesson("Concurrent C", "Beat C.")),
+  ]);
+  assert.equal(resC.saved, true);
+  assert.equal(resD.saved, true);
+  const afterConcurrent = U.generation.createMineStore({ storage: storage2, locks: locks2 }).read();
+  assert.deepEqual(Array.from(afterConcurrent, l => l.title), ["Old lesson", "Concurrent D", "Concurrent C"]);
+});
+
+test("P1-27: deduplicates by normalized content (not title alone), preserves distinct beats, shared flag, and 6-lesson limit", async () => {
+  const U = createUnfoldVm();
+  const storage = createSharedStorage();
+  const locks = createSharedLocks(0);
+  const store = U.generation.createMineStore({ storage, locks });
+
+  // Duplicate import (even with reordered properties) deduplicates cleanly
+  const first = makeLesson("Hash Tables", "Same third beat.", { shared: true });
+  const duplicateReordered = {
+    beats: first.beats.map(b => ({ do: b.do, say: b.say, ...(b.chapter ? { chapter: b.chapter } : {}) })),
+    shared: true,
+    title: "Hash Tables",
+    kind: "Idea",
+  };
+  await store.save(first);
+  await store.save(duplicateReordered);
+  assert.equal(store.read().length, 1, "Identical lesson re-import should deduplicate");
+
+  // Same title with different later beat MUST NOT deduplicate
+  const sameTitleDiffBeat = makeLesson("Hash Tables", "Different third beat!", { shared: true });
+  await store.save(sameTitleDiffBeat);
+  assert.equal(store.read().length, 2, "Distinct later beat with same title must be preserved");
+  assert.equal(store.read()[0].beats[2].do[0].show.text, "Same third beat.");
+  assert.equal(store.read()[1].beats[2].do[0].show.text, "Different third beat!");
+
+  // 6-lesson retention limit keeps the 6 most recent
+  for (let i = 1; i <= 6; i++) {
+    await store.save(makeLesson(`Extra ${i}`, `Takeaway ${i}`));
+  }
+  const kept = store.read();
+  assert.equal(kept.length, 6, "Must enforce 6-lesson retention limit");
+  assert.deepEqual(Array.from(kept, l => l.title), ["Extra 1", "Extra 2", "Extra 3", "Extra 4", "Extra 5", "Extra 6"]);
+});
+
+test("P1-27: without navigator.locks, refuses unsafe write, preserves existing storage, and reports explicit no-lock warning", async () => {
+  const U = createUnfoldVm();
+  const seed = U.generation.cleanScript(makeLesson("Existing saved"));
+  const storage = createSharedStorage({ "unfold.v2.mine": JSON.stringify([seed]) });
+  const store = U.generation.createMineStore({ storage, locks: null });
+
+  const res = await store.save(makeLesson("Session only lesson", "Beat.", { shared: true }));
+  assert.equal(res.saved, false);
+  assert.equal(res.reason, "no-lock");
+  assert.equal(res.lesson.title, "Session only lesson");
+  assert.equal(res.lesson.shared, true);
+  // Existing storage must remain untouched (never clobbered without a lock)
+  assert.deepEqual(Array.from(store.read(), l => l.title), ["Existing saved"]);
+});
+
+test("Safari voice fallback: watchdog resolves false on stalled utterance and handles synchronous speak() throw", async () => {
+  const U = createUnfoldVm();
+  let cancelled = 0;
+  let resumed = 0;
+  class FakeUtterance {
+    constructor(text) { this.text = text; this.rate = 1; this.lang = ""; }
+  }
+  // 1. Safari stall: speak() never fires onend/onerror -> watchdog resolves false & cancels cleanly
+  const stalledSynth = {
+    paused: true,
+    resume() { resumed++; },
+    speak() {},
+    cancel() { cancelled++; },
+  };
+  const voice = U.generation.createBrowserVoice(stalledSynth, FakeUtterance, { watchdogMs: 25 });
+  const spoken = await voice.speak("Hello Safari", { rate: 1 });
+  assert.equal(spoken, false);
+  assert.equal(resumed, 1, "Should resume paused speechSynthesis");
+  assert.equal(cancelled, 1, "Watchdog should cancel stalled utterance");
+
+  // 2. Safari Private Mode / restricted throw -> resolves false without unhandled rejection
+  const throwingSynth = {
+    speak() { throw new Error("SpeechSynthesis blocked"); },
+    cancel() {},
+  };
+  const voice2 = U.generation.createBrowserVoice(throwingSynth, FakeUtterance, { watchdogMs: 50 });
+  assert.equal(await voice2.speak("Blocked", { rate: 1 }), false);
+
+  // 3. Normal completion resolves true
+  const normalSynth = {
+    speak(u) { setTimeout(() => u.onend?.(), 5); },
+    cancel() {},
+  };
+  const voice3 = U.generation.createBrowserVoice(normalSynth, FakeUtterance, { watchdogMs: 200 });
+  assert.equal(await voice3.speak("Works cleanly", { rate: 1.25 }), true);
+});
+
+test("Security: zero innerHTML assignments across js/ production modules", () => {
+  const jsDir = path.join(ROOT, "js");
+  for (const name of fs.readdirSync(jsDir)) {
+    if (!name.endsWith(".js")) continue;
+    const src = fs.readFileSync(path.join(jsDir, name), "utf8");
+    assert.equal(/\.\s*innerHTML\s*=/.test(src), false, `Found innerHTML assignment in js/${name}`);
+    assert.equal(/\.\s*outerHTML\s*=/.test(src), false, `Found outerHTML assignment in js/${name}`);
+    assert.equal(/insertAdjacentHTML\s*\(/.test(src), false, `Found insertAdjacentHTML in js/${name}`);
+  }
+});

@@ -3,7 +3,7 @@
   "use strict";
   const U = window.Unfold;
   if (!U || !U.blocks || !U.util) return;
-  const {el, inline, int, dead, moving} = U.util;
+  const {el, renderInline, int, dead, moving} = U.util;
 
   /* ---------- sanitising helpers (never throw on hostile input) ---------- */
   const S = (v, n) => (typeof v === "string" || (typeof v === "number" && isFinite(v))) ? String(v).slice(0, n || 400).trim() : "";
@@ -14,7 +14,7 @@
   const RISE = 420;   /* duration of one .uf-kid rise */
   const stagger = (count, step) => clamp((Math.max(1, count) - 1) * step + RISE + 60, 500, 1800);
 
-  const html = (node, s) => { node.innerHTML = inline(s); return node; };
+  const html = (node, s) => renderInline(node, s);
   const kid = (node, i) => { node.classList.add("uf-kid"); node.style.setProperty("--i", String(i)); return node; };
   const setHot = (nodes, hot) => { for (let i = 0; i < nodes.length; i++) nodes[i].classList.toggle("uf-hot", i === hot); };
   /* An element added by update(): rises in on its own, k-th of the additions. */
@@ -325,7 +325,25 @@
     const b = {left, right}; if (raw.mono === true) b.mono = true;
     return b;
   };
-  const ARROW = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>';
+  const makeArrowSvg = () => {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "22");
+    svg.setAttribute("height", "22");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of ["M4 12h15", "M13 6l6 6-6 6"]) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
+    }
+    return svg;
+  };
   const compareSide = (side, cls, mono) => {
     const box = el("div", "uf-compare-side " + cls);
     if (side.label) box.appendChild(el("span", "uf-label uf-compare-label", side.label));
@@ -341,7 +359,7 @@
       root.appendChild(kid(compareSide(b.left, "uf-compare-left", b.mono), 0));
       const arrow = kid(el("span", "uf-compare-arrow"), 1);
       arrow.setAttribute("aria-hidden", "true");
-      arrow.innerHTML = ARROW;   /* constant markup, no script text */
+      arrow.appendChild(makeArrowSvg());
       root.appendChild(arrow);
       root.appendChild(kid(compareSide(b.right, "uf-compare-right", b.mono), 2));
       return root;
