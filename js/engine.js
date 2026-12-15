@@ -293,6 +293,7 @@ ${material.trim().slice(0, 12000)}`;
     const ttsUrl = options.ttsUrl || "http://127.0.0.1:18793/tts";
     const voice = options.voice || "studio_blend";
     const probeTimeoutMs = Number.isFinite(options.probeTimeoutMs) ? options.probeTimeoutMs : 500;
+    const synthesisTimeoutMs = Number.isFinite(options.synthesisTimeoutMs) ? options.synthesisTimeoutMs : 8000;
     const retryCooldownMs = Number.isFinite(options.retryCooldownMs) ? options.retryCooldownMs : 30000;
     const fallback = options.fallback || null;
     const playBlob = options.playBlob;
@@ -352,19 +353,40 @@ ${material.trim().slice(0, 12000)}`;
         const myToken = ++activeToken;
         const ac = makeController();
         activeController = ac;
+        let synthTimer = null;
+        let timedOut = false;
+        const clearSynthTimer = () => {
+          if (synthTimer != null) { clearTimeout(synthTimer); synthTimer = null; }
+        };
         try {
           const ok = await checkHealth(ac.signal);
           if (ac.signal.aborted || myToken !== activeToken) return false;
           if (!ok) return fallback ? await fallback.speak(text, {rate, onWord}) : false;
-          const reply = await fetchFn(ttsUrl, {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({text, voice}),
-            signal: ac.signal
+          const synthPromise = (async () => {
+            const reply = await fetchFn(ttsUrl, {
+              method: "POST",
+              headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({text, voice}),
+              signal: ac.signal
+            });
+            if (!reply || !reply.ok) throw new Error("Local Kokoro unavailable");
+            return await reply.blob();
+          })();
+          const timeoutPromise = new Promise((_, reject) => {
+            synthTimer = setTimeout(() => {
+              timedOut = true;
+              ac.abort();
+              reject(new Error("Local Kokoro synthesis timed out"));
+            }, synthesisTimeoutMs);
           });
-          if (ac.signal.aborted || myToken !== activeToken) return false;
-          if (!reply || !reply.ok) throw new Error("Local Kokoro unavailable");
-          const audioBlob = await reply.blob();
+          let audioBlob;
+          try {
+            audioBlob = await Promise.race([synthPromise, timeoutPromise]);
+          } finally {
+            clearSynthTimer();
+            // Swallow late rejection from synthPromise if timeout won the race.
+            synthPromise.catch(() => {});
+          }
           if (ac.signal.aborted || myToken !== activeToken) return false;
           const offsets = typeof onWord === "function" ? computeWordOffsets(text) : null;
           const played = await playBlob(audioBlob, {
@@ -381,11 +403,14 @@ ${material.trim().slice(0, 12000)}`;
           if (played) return true;
           return fallback ? await fallback.speak(text, {rate, onWord}) : false;
         } catch {
-          if (ac.signal.aborted || myToken !== activeToken) return false;
+          clearSynthTimer();
+          if (!timedOut && (ac.signal.aborted || myToken !== activeToken)) return false;
+          if (myToken !== activeToken) return false;
           available = false;
           retryAfter = nowFn() + retryCooldownMs;
           return fallback ? await fallback.speak(text, {rate, onWord}) : false;
         } finally {
+          clearSynthTimer();
           if (activeController === ac) activeController = null;
         }
       },

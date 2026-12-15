@@ -1322,30 +1322,57 @@ async function run() {
     console.log("PASS [16/17] Portable export: Download JSON + self-contained standalone HTML (?step=2, 0 XSS, 0 errors)");
 
     // 17) Page CSP permits connecting to local Mac Kokoro endpoint (127.0.0.1:18793) without securitypolicyviolation
-    await cdp.navigate(`${baseUrl}/`);
-    const kokoroCspCheck = await cdp.evaluate(`(async () => {
-      const violations = [];
-      const onViolation = e => violations.push({ directive: e.violatedDirective, blocked: e.blockedURI });
-      document.addEventListener("securitypolicyviolation", onViolation);
-      const ac = new AbortController();
-      const t = setTimeout(() => ac.abort(), 500);
-      let fetchOutcome = "ok";
-      try {
-        await fetch("http://127.0.0.1:18793/health", { signal: ac.signal });
-      } catch (err) {
-        fetchOutcome = err?.name || "error";
-      } finally {
-        clearTimeout(t);
-        await new Promise(r => setTimeout(r, 40));
-        document.removeEventListener("securitypolicyviolation", onViolation);
-      }
-      const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") || "";
-      return { csp, violations, fetchOutcome };
-    })()`);
-    assert.ok(kokoroCspCheck.csp.includes("http://127.0.0.1:18793"),
-      `Page CSP missing local Kokoro connect-src allowance: ${kokoroCspCheck.csp}`);
-    assert.equal(kokoroCspCheck.violations.length, 0,
-      `CSP blocked local Kokoro probe: ${JSON.stringify(kokoroCspCheck.violations)}`);
+    // Bind a lightweight mock Kokoro health responder on 127.0.0.1:18793 if not already running (e.g. CI),
+    // so the test exercises real Chrome CSP + CORS without depending on an external local daemon or logging ERR_CONNECTION_REFUSED.
+    let mockKokoro = null;
+    await new Promise(resolve => {
+      const srv = http.createServer((req, res) => {
+        const origin = req.headers.origin || "*";
+        res.writeHead(200, {
+          "Content-Type": "text/plain",
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Private-Network": "true",
+        });
+        res.end("ok");
+      });
+      srv.once("error", () => resolve()); // Port already served (e.g. live Kokoro on Mac)
+      srv.listen(18793, "127.0.0.1", () => {
+        mockKokoro = srv;
+        resolve();
+      });
+    });
+    try {
+      await cdp.navigate(`${baseUrl}/`);
+      const kokoroCspCheck = await cdp.evaluate(`(async () => {
+        const violations = [];
+        const onViolation = e => violations.push({ directive: e.violatedDirective, blocked: e.blockedURI });
+        document.addEventListener("securitypolicyviolation", onViolation);
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), 1200);
+        let status = 0;
+        let fetchOutcome = "ok";
+        try {
+          const res = await fetch("http://127.0.0.1:18793/health", { signal: ac.signal });
+          status = res.status;
+        } catch (err) {
+          fetchOutcome = err?.name || "error";
+        } finally {
+          clearTimeout(t);
+          await new Promise(r => setTimeout(r, 40));
+          document.removeEventListener("securitypolicyviolation", onViolation);
+        }
+        const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") || "";
+        return { csp, violations, status, fetchOutcome };
+      })()`);
+      assert.ok(kokoroCspCheck.csp.includes("http://127.0.0.1:18793"),
+        `Page CSP missing local Kokoro connect-src allowance: ${kokoroCspCheck.csp}`);
+      assert.equal(kokoroCspCheck.violations.length, 0,
+        `CSP blocked local Kokoro probe: ${JSON.stringify(kokoroCspCheck.violations)}`);
+      assert.equal(kokoroCspCheck.status, 200,
+        `Local Kokoro health probe failed: ${JSON.stringify(kokoroCspCheck)}`);
+    } finally {
+      if (mockKokoro) await new Promise(r => mockKokoro.close(r));
+    }
     console.log("PASS [17/17] Page CSP allows local Mac Kokoro probe (127.0.0.1:18793) with 0 CSP violations");
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);

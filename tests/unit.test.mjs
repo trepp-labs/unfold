@@ -840,4 +840,19 @@ test("Local Kokoro Studio Blend voice: uses 127.0.0.1:18793/tts first, falls bac
   setTimeout(() => slowVoice.stop(), 10);
   assert.equal(await p, false);
   assert.equal(abortFallback, 0, "stop() must not trigger browser voice fallback");
+
+  // 4) Stalled /tts (or stalled reply.blob()) hits synthesisTimeoutMs and falls back to browser voice
+  let timeoutFallback = 0;
+  const stalledVoice = U.generation.createLocalKokoroVoice({
+    fetchImpl: (url) => {
+      if (url.endsWith("/health")) return Promise.resolve({ ok: true });
+      return Promise.resolve({ ok: true, blob: () => new Promise(() => {}) });
+    },
+    playBlob: async () => true,
+    fallback: { speak: async () => { timeoutFallback++; return true; }, stop() {} },
+    synthesisTimeoutMs: 25,
+    retryCooldownMs: 60000,
+  });
+  assert.equal(await stalledVoice.speak("Stalled body", { rate: 1 }), true);
+  assert.equal(timeoutFallback, 1, "Synthesis timeout must fall back to browser voice instead of hanging");
 });
