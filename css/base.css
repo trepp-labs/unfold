@@ -201,7 +201,8 @@ body{
 .uf-caption{scroll-margin-bottom:130px}
 .uf-w{transition:color calc(150ms * var(--uf-rate)) linear}
 .uf-w-dim{color:var(--soft)}
-.uf-w-current{color:var(--ink);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:.18em}
+.uf-w-sent{color:var(--ink)}
+.uf-w-current{color:var(--ink);text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:.18em}
 
 /* ---------- ask ---------- */
 /* Optional learning controls fit the existing player and theme. */
@@ -251,12 +252,15 @@ body{
 .uf-timeline:empty{display:none}
 .uf-chap{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:0}
 .uf-chap-name{
-  display:block;
-  font-size:10.5px;font-weight:600;line-height:1.4;letter-spacing:.09em;text-transform:uppercase;
-  color:var(--soft);
+  display:block;width:100%;margin:0;padding:2px 0;
+  background:none;border:0;border-radius:4px;
+  font-family:var(--body);font-size:10.5px;font-weight:600;line-height:1.4;letter-spacing:.09em;text-transform:uppercase;
+  text-align:left;color:var(--soft);cursor:pointer;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   transition:color calc(200ms * var(--uf-rate)) var(--ease);
 }
+.uf-chap-name:hover{color:var(--ink)}
+.uf-chap-name:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .uf-chap-cur .uf-chap-name{color:var(--ink)}
 .uf-segs{display:flex;gap:3px;min-width:0}
 .uf-seg{
@@ -352,11 +356,12 @@ body{
 .uf-btn[aria-pressed="true"]{background:var(--mark);color:var(--mark-ink);border-color:transparent}
 .uf-btn[aria-pressed="true"]:hover{background:var(--mark);border-color:transparent;filter:brightness(1.07)}
 .uf-share{
-  box-sizing:border-box;width:min(420px,calc(100% - 24px));padding:18px;
+  box-sizing:border-box;width:min(440px,calc(100% - 24px));padding:18px;
   max-height:calc(100% - 32px);overflow:auto;border:1px solid var(--rule);
   border-radius:14px;background:var(--stage);color:var(--ink)
 }
-.uf-share::backdrop{background:color-mix(in srgb,var(--bg) 78%,transparent)}
+dialog:modal{overscroll-behavior:contain}
+.uf-share::backdrop{background:color-mix(in srgb,var(--bg) 78%,transparent);overflow:hidden;overscroll-behavior:contain}
 .uf-share-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
 .uf-share-header h2{margin:0;font-size:20px}
 .uf-share-options{display:grid;gap:8px}
@@ -476,6 +481,7 @@ body{
   .uf-ask{padding:12px 14px}
   .uf-timeline{gap:6px;padding:0 14px}
   /* tips span the timeline instead of following a segment */
+  .uf-chap-name{min-height:44px;line-height:44px;padding:0}
   .uf-seg{position:static;min-height:44px}
   .uf-btn{min-height:44px}
   .uf-icon{min-width:44px}
@@ -522,6 +528,7 @@ body{
 }
 
 @media (pointer:coarse){
+  .uf-chap-name{min-height:44px;line-height:44px;padding:0}
   .uf-seg{min-height:44px}
 }
 
@@ -537,15 +544,34 @@ body{
   .uf-tip,.uf-seg:hover .uf-tip,.uf-seg:focus-visible .uf-tip{transform:none}
 }
 
-#ufNewDialog{width:min(520px,calc(100% - 24px));max-height:calc(100dvh - 32px);padding-bottom:max(18px,env(safe-area-inset-bottom))}
+#ufNewDialog{width:min(600px,calc(100% - 24px));max-height:calc(100dvh - 32px);padding-bottom:max(18px,env(safe-area-inset-bottom))}
 #ufNewForm,.uf-new-web,.uf-new-step{display:grid;gap:10px}
 .uf-new-web{gap:16px}
 .uf-new-step + .uf-new-step{padding-top:14px;border-top:1px solid var(--rule)}
 .uf-new-step label{font-size:14px;font-weight:600;color:var(--ink)}
 .uf-new-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .uf-new-actions .uf-share-note{margin:0;flex:1 1 180px}
+.uf-studio-tools{display:flex;flex-wrap:wrap;gap:8px}
+.uf-studio-util{min-height:44px;font-size:13px;padding:0 12px}
+@media (max-width:560px){
+  .uf-studio-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .uf-share .uf-studio-util{width:100%;min-width:0;padding:0 6px;font-size:12.5px;justify-content:center;text-align:center}
+}
 #ufNewText,#ufNewTopic,#ufNewImport,.uf-new-fallback{box-sizing:border-box;width:100%;resize:vertical;padding:10px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:8px;font:inherit}
+#ufNewImport[aria-invalid="true"]{border-color:var(--bad)}
 #ufNewImport,.uf-new-fallback{font-family:var(--mono);font-size:16px;line-height:1.45}
+.uf-studio-issues{padding:10px 12px;border:1px solid var(--bad);border-radius:8px;background:color-mix(in srgb,var(--bad) 10%,var(--panel));color:var(--ink);font-size:13.5px;line-height:1.45}
+.uf-studio-issues p{margin:0}
+.uf-studio-issues p + p{margin-top:6px}
+.uf-studio-preview{display:grid;gap:8px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--good) 45%,var(--rule));border-radius:10px;background:var(--panel)}
+.uf-studio-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.uf-studio-badge{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--good) 18%,var(--stage));color:var(--good);border:1px solid color-mix(in srgb,var(--good) 45%,transparent)}
+.uf-studio-stats{font-family:var(--mono);font-size:12px;color:var(--soft)}
+.uf-studio-title{font-family:var(--display);font-size:17px;line-height:1.3;color:var(--ink);overflow-wrap:anywhere}
+.uf-studio-warnings{margin:0;padding-left:18px;color:var(--warn);font-size:12.5px;line-height:1.4}
+.uf-studio-outline{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13px;line-height:1.4;color:var(--soft)}
+.uf-studio-chap{font-family:var(--mono);font-size:11px;font-weight:600;text-transform:uppercase;color:var(--accent)}
+.uf-studio-say{color:var(--ink)}
 #ufNewAnswer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin:12px 0 0;color:var(--soft);font-size:13.5px}
 #ufNewAnswer:empty{display:none}
 #ufNewAnswer a{color:var(--accent)}

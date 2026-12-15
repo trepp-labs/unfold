@@ -9,6 +9,14 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
   const promptFallback = byId("ufPromptFallback");
   const importForm = byId("ufNewImportForm"), importField = byId("ufNewImport");
   const importBtn = byId("ufImportPlay"), importStatus = byId("ufImportStatus");
+  const studioPreview = byId("ufStudioPreview"), studioIssues = byId("ufStudioIssues");
+  const studioBadge = byId("ufStudioBadge"), studioStats = byId("ufStudioStats");
+  const studioTitle = byId("ufStudioTitle"), studioWarnings = byId("ufStudioWarnings");
+  const studioOutline = byId("ufStudioOutline");
+  const studioUploadBtn = byId("ufStudioUpload"), studioFileInput = byId("ufStudioFile");
+  const studioSampleMd = byId("ufStudioSampleMd"), studioSampleJson = byId("ufStudioSampleJson");
+  const studio = window.Unfold.studio;
+  const el = window.Unfold.util.el;
   const theme = byId("ufTheme");
   const loopback = /^(localhost|127(?:\.\d+){3})$/i.test(location.hostname);
   // Desktop Unfold takes up to 14,000 characters of prompt; the rest of it is the lesson format.
@@ -88,35 +96,158 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
       }
     };
   }
+  function renderStudioAnalysis(analysis) {
+    if (!studioPreview || !studioIssues) return;
+    if (!analysis || analysis.mode === "empty") {
+      studioPreview.hidden = true;
+      studioIssues.hidden = true;
+      studioIssues.textContent = "";
+      if (importField) importField.setAttribute("aria-invalid", "false");
+      return;
+    }
+    if (!analysis.ok) {
+      studioPreview.hidden = true;
+      studioIssues.replaceChildren(...analysis.issues.map(msg => el("p", null, msg)));
+      studioIssues.hidden = false;
+      if (importField) importField.setAttribute("aria-invalid", "true");
+      return;
+    }
+    studioIssues.hidden = true;
+    studioIssues.textContent = "";
+    if (importField) importField.setAttribute("aria-invalid", "false");
+    const s = analysis.summary;
+    const badgeLabel = analysis.mode === "markdown"
+      ? "Markdown → Lesson"
+      : analysis.repaired
+        ? "JSON · auto-repaired"
+        : "JSON · valid";
+    if (studioBadge) {
+      studioBadge.textContent = badgeLabel;
+      studioBadge.dataset.mode = analysis.mode;
+    }
+    if (studioStats) {
+      const chWord = s.chapterCount === 1 ? "chapter" : "chapters";
+      const layoutLabel = s.layout === "code" ? "Code + Board" : "Board";
+      studioStats.textContent = `${s.kind} · ${s.chapterCount} ${chWord} · ${s.beatCount} beats · ${layoutLabel}`;
+    }
+    if (studioTitle) studioTitle.textContent = s.title;
+    if (studioWarnings) {
+      if (analysis.warnings.length) {
+        studioWarnings.replaceChildren(...analysis.warnings.map(w => el("li", null, w)));
+        studioWarnings.hidden = false;
+      } else {
+        studioWarnings.textContent = "";
+        studioWarnings.hidden = true;
+      }
+    }
+    if (studioOutline) {
+      studioOutline.replaceChildren(...s.outline.map(item => {
+        const li = el("li");
+        if (item.chapter) li.append(el("span", "uf-studio-chap", item.chapter), " ");
+        li.append(el("span", "uf-studio-say", item.say));
+        return li;
+      }));
+    }
+    studioPreview.hidden = false;
+  }
+
+  function updateStudioPreview() {
+    if (!studio || !importField) return null;
+    const analysis = studio.inspectInput(importField.value);
+    renderStudioAnalysis(analysis);
+    return analysis;
+  }
+
+  function setImportStatus(msg) {
+    if (!importStatus) return;
+    importStatus.textContent = msg || "";
+    const duplicated = !!(msg && studioIssues && !studioIssues.hidden && studioIssues.textContent.trim() === msg.trim());
+    importStatus.classList.toggle("uf-sr", duplicated);
+  }
+  if (importField) {
+    importField.addEventListener("input", () => {
+      setImportStatus("");
+      updateStudioPreview();
+    });
+  }
+  if (studioUploadBtn && studioFileInput) {
+    studioUploadBtn.onclick = () => studioFileInput.click();
+    studioFileInput.onchange = async () => {
+      const file = studioFileInput.files?.[0];
+      studioFileInput.value = "";
+      if (!file) return;
+      if (studio && file.size > studio.IMPORT_LIMIT) {
+        setImportStatus("That file is too large to import (limit is 128 KB).");
+        return;
+      }
+      try {
+        importField.value = await file.text();
+        updateStudioPreview();
+        setImportStatus(`Loaded ${file.name}. Review the preview below, then click Import & play.`);
+        importField.focus();
+      } catch {
+        setImportStatus("Could not read that file. Try pasting its contents instead.");
+      }
+    };
+  }
+  if (studioSampleMd && studio) {
+    studioSampleMd.onclick = () => {
+      importField.value = studio.SAMPLES.markdown;
+      updateStudioPreview();
+      setImportStatus("Loaded Markdown sample. Click Import & play to watch it unfold.");
+      importBtn?.focus();
+    };
+  }
+  if (studioSampleJson && studio) {
+    studioSampleJson.onclick = () => {
+      importField.value = studio.SAMPLES.json;
+      updateStudioPreview();
+      setImportStatus("Loaded JSON sample. Click Import & play to watch it unfold.");
+      importBtn?.focus();
+    };
+  }
+
   if (importForm) {
-    const IMPORT_LIMIT = 128 * 1024;
+    const IMPORT_LIMIT = studio?.IMPORT_LIMIT || 128 * 1024;
     importForm.onsubmit = async event => {
       event.preventDefault();
       const raw = importField.value.trim();
       if (!raw) {
-        importStatus.textContent = "Paste a lesson JSON first.";
+        setImportStatus("Paste lesson JSON or Markdown notes first.");
         importField.focus();
         return;
       }
       if (raw.length > IMPORT_LIMIT) {
-        importStatus.textContent = "That lesson JSON is too large to import (limit is 128 KB).";
+        const msg = "That lesson is too large to import (limit is 128 KB).";
+        if (studio) renderStudioAnalysis(studio.inspectInput(raw));
+        setImportStatus(msg);
         importField.focus();
         return;
       }
+      const analysis = studio ? studio.inspectInput(raw) : null;
+      if (analysis) {
+        renderStudioAnalysis(analysis);
+        if (!analysis.ok) {
+          setImportStatus(analysis.issues[0] || "Could not read that lesson input.");
+          importField.focus();
+          return;
+        }
+      }
       importBtn.disabled = true;
-      importStatus.textContent = "";
+      setImportStatus("");
       try {
-        await openLesson(raw, {imported: true});
+        await openLesson(analysis ? analysis.lesson : raw, {imported: true});
         importField.value = "";
-        importStatus.textContent = "";
+        renderStudioAnalysis(null);
+        setImportStatus("");
         dialog.close();
         byId("ufTitle").focus();
       } catch (error) {
-        importStatus.textContent = error?.message === "too short" ?
+        setImportStatus(error?.message === "too short" ?
           "That lesson needs at least 3 beats. Paste the full JSON object." :
           error?.message === "Generated lesson has no board content or code." ?
           "That lesson has no board content or code to display. Paste the full JSON object." :
-          "Could not read that lesson JSON. Paste the full JSON object returned by Claude or ChatGPT.";
+          "Could not read that lesson JSON. Paste the full JSON object returned by Claude or ChatGPT.");
       } finally {
         importBtn.disabled = false;
       }
@@ -129,8 +260,9 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
     button.disabled = field.readOnly = false;
     if (copyPromptStatus) copyPromptStatus.textContent = "";
     if (promptFallback) promptFallback.hidden = true;
-    if (importStatus) importStatus.textContent = "";
+    setImportStatus("");
     if (importBtn) importBtn.disabled = false;
+    updateStudioPreview();
     displayedState = null;
     const state = buildState();
     form.hidden = state !== "ready";

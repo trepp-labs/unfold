@@ -321,7 +321,7 @@ async function run() {
       assert.equal(item.countEnd, `${item.total} / ${item.total}`, `Lesson ${item.index + 1} final step count mismatch`);
       assert.ok(item.board0 > 0 && item.boardEnd > 0, `Lesson ${item.index + 1} rendered empty board`);
     }
-    console.log("PASS [1/13] All 6 built-in lessons load and advance cleanly");
+    console.log("PASS [1/16] All 6 built-in lessons load and advance cleanly");
 
     // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
     await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -357,7 +357,7 @@ async function run() {
     assert.equal(deepLinkCheck.overflowDesktop, false, "Desktop 1280px has horizontal overflow");
     assert.equal(deepLinkCheck.solarPos, "relative", `Solar diagram CSS did not apply (position=${deepLinkCheck.solarPos})`);
     assert.equal(deepLinkCheck.solarRadius, "50%", `Solar diagram CSS did not apply (borderRadius=${deepLinkCheck.solarRadius})`);
-    console.log(`PASS [2/13] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
+    console.log(`PASS [2/16] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
 
     if (screenshotDir) {
       await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -407,7 +407,7 @@ async function run() {
     ]) {
       assert.ok(exportCheck.md.includes(needle), `Markdown export missing expected text: ${needle}\n---\n${exportCheck.md}`);
     }
-    console.log("PASS [3/13] notes() & markdown() export all 9 blocks-text.js block types cleanly");
+    console.log("PASS [3/16] notes() & markdown() export all 9 blocks-text.js block types cleanly");
 
     // 4. demoLink() preserves ?step=N
     const linkCheck = await cdp.evaluate(`(async () => {
@@ -422,7 +422,7 @@ async function run() {
     assert.ok(linkCheck.linkStep1.includes("lesson=6") && !linkCheck.linkStep1.includes("step="), `Unexpected step-1 demoLink: ${linkCheck.linkStep1}`);
     assert.ok(linkCheck.linkStep3.includes("lesson=6") && linkCheck.linkStep3.includes("step=3"), `Expected lesson=6&step=3 in demoLink, got: ${linkCheck.linkStep3}`);
     assert.equal(linkCheck.hasDeadOpenDesktop, false, "Dead #ufOpenDesktop element should be removed");
-    console.log(`PASS [4/13] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
+    console.log(`PASS [4/16] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
 
     // 5. Hosted "Build a lesson" 2-step web flow (Copy prompt + Import & Play)
     const webFlowCheck = await cdp.evaluate(`(async () => {
@@ -505,7 +505,7 @@ async function run() {
     assert.equal(importResult.title, "Imported Hash Table Lesson", `Unexpected imported title: ${importResult.title}`);
     assert.equal(importResult.count, "1 / 3", `Unexpected imported count: ${importResult.count}`);
     assert.equal(importResult.shareLinkEnabled, true, "Imported lesson should produce a shareable link");
-    console.log("PASS [5/13] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
+    console.log("PASS [5/16] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
 
     // 6. Mobile 390px layout, >=44px tap targets, controls below caption/timeline & visual proof
     await cdp.setViewport(390, 844, true);
@@ -550,7 +550,7 @@ async function run() {
         await cdp.screenshot(path.join(screenshotDir, `mobile-${width}-end.png`));
       }
     }
-    console.log(`PASS [6/13] Mobile 390px/511px layout fits, ${mobileCheck.tapCount} tap targets >=44px, controls clear caption & timeline`);
+    console.log(`PASS [6/16] Mobile 390px/511px layout fits, ${mobileCheck.tapCount} tap targets >=44px, controls clear caption & timeline`);
 
     // 7. P1 Security: imported beat-0 run is stripped, never persisted, and manual worker Run cannot bypass network locks
     await cdp.setViewport(1280, 800, false);
@@ -655,7 +655,7 @@ async function run() {
     assert.equal(reloadCheck.runBtnDisabled, true, "Saved imported lesson must remain read-only after reload");
     assert.equal(reloadCheck.consoleOut, "", "Saved imported lesson must not auto-run after reload");
     assert.equal(probeHits.length, 0, `Reloaded imported lesson leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
-    console.log("PASS [7/13] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
+    console.log("PASS [7/16] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
 
     // 8. Strict ?lesson/?step validation, draft preservation on invalid step, CSP worker/feature-detection + QR, and malformed/NUL URL 400
     // Seed a saved draft on lesson 1 step 1, then visit an invalid step with ?question= to ensure it is NOT overwritten
@@ -750,7 +750,7 @@ async function run() {
     assert.equal(badUrlResp.status, 400, `Expected 400 for malformed URI encoding, got ${badUrlResp.status}`);
     const nulUrlResp = await fetch(`${baseUrl}/%00`);
     assert.equal(nulUrlResp.status, 400, `Expected 400 for NUL byte URI path, got ${nulUrlResp.status}`);
-    console.log("PASS [8/13] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
+    console.log("PASS [8/16] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
 
     // 9. Share link round trip for an imported lesson, at every one of its steps. Bugs: the link dropped the current
     // step (built-in lessons keep it), and a short link left in the address was shared in place of the lesson on screen.
@@ -824,7 +824,7 @@ async function run() {
       assert.equal(reopened.errorHidden, true, "Shared link must open without a link error");
       assert.equal(reopened.notes, shared.notes, "Shared link must open the same lesson content");
     }
-    console.log(`PASS [9/13] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
+    console.log(`PASS [9/16] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
 
     // 10. Markdown download and print notes keep the player's **bold** and `code`. Bug: both showed the raw markers.
     // The page is the shared link reopened at the last step above.
@@ -839,7 +839,7 @@ async function run() {
     assert.ok(reopened.notes.split("\n").includes("That overlap is called a **collision**."), `Markdown download must keep bold text:\n${reopened.notes}`);
     assert.deepEqual(exportFormatting.printBold, ["collision"], "Print notes must show bold text in bold");
     assert.ok(!exportFormatting.printText.includes("**"), `Print notes must not show raw ** markers: ${exportFormatting.printText}`);
-    console.log("PASS [10/13] Markdown download and print notes keep bold and code formatting");
+    console.log("PASS [10/16] Markdown download and print notes keep bold and code formatting");
 
     // 11. An invalid-link message clears once another lesson is opened. Bug: it kept saying the first lesson was shown.
     await cdp.navigate(`${baseUrl}/?lesson=0`);
@@ -853,7 +853,7 @@ async function run() {
     assert.equal(linkErrorCheck.shownAtStart, true, "Expected #ufLinkError for ?lesson=0");
     assert.equal(linkErrorCheck.title, "A vinaigrette that holds", `Expected lesson 3 after picking its tab, got ${linkErrorCheck.title}`);
     assert.equal(linkErrorCheck.hiddenAfter, true, "Invalid-link message must clear after another lesson is opened");
-    console.log("PASS [11/13] Invalid-link message clears after another lesson is opened");
+    console.log("PASS [11/16] Invalid-link message clears after another lesson is opened");
 
     // 12. Keyboard. Bugs: Next lesson dropped focus to the page, and the code editor kept Tab with no stated way out.
     await cdp.navigate(`${baseUrl}/?lesson=2&step=13`);
@@ -885,7 +885,7 @@ async function run() {
     await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     assert.equal(await cdp.evaluate(`!!document.activeElement.closest(".CodeMirror")`), false, "Escape must move focus out of the code editor");
-    console.log("PASS [12/13] Next lesson keeps keyboard focus; code editor states and honours its Escape exit");
+    console.log("PASS [12/16] Next lesson keeps keyboard focus; code editor states and honours its Escape exit");
 
     // 13. P1-27 Multi-tab lesson-save concurrency (real two tabs in one Chrome profile sharing localStorage + Web Locks)
     await cdp.setViewport(1280, 800, false);
@@ -1055,13 +1055,268 @@ async function run() {
         "No-lock fallback must not clobber existing localStorage"
       );
 
-      console.log("PASS [13/13] P1-27 multi-tab save race fixed (sequential + concurrent + storage sync + reload + no-lock fallback)");
+      console.log("PASS [13/16] P1-27 multi-tab save race fixed (sequential + concurrent + storage sync + reload + no-lock fallback)");
     } finally {
       await tabB.closeTab();
     }
 
+    // 14. Round 2 Create/Import Studio: live preview, inline repair hints, JSON auto-repair, and 1-shot Markdown import
+    await cdp.setViewport(1280, 800, false);
+    await cdp.navigate(`${baseUrl}/`);
+    const studioCheck = await cdp.evaluate(`(async () => {
+      document.getElementById("ufNewQuestion").click();
+      const input = document.getElementById("ufNewImport");
+      const preview = document.getElementById("ufStudioPreview");
+      const issues = document.getElementById("ufStudioIssues");
+      const badge = document.getElementById("ufStudioBadge");
+
+      // 14a. Broken JSON shows live inline repair hint before clicking Import
+      input.value = '{"kind":"Idea","title":"Broken","beats":[{"say":"One"}';
+      input.dispatchEvent(new Event("input"));
+      await new Promise(r => setTimeout(r, 40));
+      const brokenHintText = issues?.textContent || "";
+      const brokenPreviewHidden = preview ? preview.hidden : true;
+
+      // 14b. Fenced JSON with trailing comma shows auto-repaired live preview
+      input.value = 'Sure!\\n\`\`\`json\\n{"kind":"Idea","title":"Auto Repaired","beats":[{"chapter":"Start","say":"First.","do":[{"show":{"type":"title","text":"Repaired"}}]},{"say":"Second.","do":[{"show":{"type":"text","text":"Middle."}}]},{"say":"Third.","do":[{"show":{"type":"callout","text":"Done.","tone":"good"}}],},],}\\n\`\`\`';
+      input.dispatchEvent(new Event("input"));
+      await new Promise(r => setTimeout(r, 40));
+      const repairedBadge = badge?.textContent || "";
+      const repairedPreviewVisible = preview ? !preview.hidden : false;
+
+      // 14c. Raw Markdown notes convert directly into a playable multi-chapter lesson
+      const mdNotes = [
+        "# How HTTP Caching Works",
+        "Browsers reuse recent responses so pages open fast.",
+        "",
+        "## 1. Fresh vs Stale",
+        "A Cache-Control max-age header tells the browser how long a file stays fresh.",
+        "- max-age=3600 keeps assets local for an hour",
+        "- no-cache asks the server to revalidate first",
+        "",
+        "## 2. Revalidation",
+        "With an ETag, the server can reply 304 Not Modified without resending the body.",
+        "> Never resend bytes the browser already has.",
+        "",
+        "## 3. Takeaway",
+        "Takeaway: Combine long max-age with content-hashed filenames."
+      ].join("\\n");
+      input.value = mdNotes;
+      input.dispatchEvent(new Event("input"));
+      await new Promise(r => setTimeout(r, 40));
+      const mdBadge = badge?.textContent || "";
+      const mdPreviewText = preview?.textContent || "";
+
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 200));
+      const importedTitle = document.getElementById("ufTitle").textContent;
+      const importedCount = document.getElementById("ufCount").textContent;
+      const dialogClosed = !document.getElementById("ufNewDialog").open;
+
+      return {
+        brokenHintText,
+        brokenPreviewHidden,
+        repairedBadge,
+        repairedPreviewVisible,
+        mdBadge,
+        mdPreviewText,
+        importedTitle,
+        importedCount,
+        dialogClosed
+      };
+    })()`);
+
+    assert.ok(studioCheck.brokenHintText.length > 0, `Expected inline repair hint for broken JSON, got: "${studioCheck.brokenHintText}"`);
+    assert.equal(studioCheck.brokenPreviewHidden, true, "Preview card should stay hidden for invalid JSON");
+    assert.equal(studioCheck.repairedPreviewVisible, true, "Preview card should appear for auto-repaired fenced JSON");
+    assert.ok(/repaired|json/i.test(studioCheck.repairedBadge), `Expected JSON badge, got: "${studioCheck.repairedBadge}"`);
+    assert.ok(/markdown/i.test(studioCheck.mdBadge), `Expected Markdown badge, got: "${studioCheck.mdBadge}"`);
+    assert.ok(studioCheck.mdPreviewText.includes("How HTTP Caching Works"), `Preview should display converted Markdown title: "${studioCheck.mdPreviewText}"`);
+    assert.equal(studioCheck.dialogClosed, true, "Studio dialog should close on Markdown import");
+    assert.equal(studioCheck.importedTitle, "How HTTP Caching Works", `Unexpected Markdown imported title: ${studioCheck.importedTitle}`);
+    assert.ok(/^1 \/ [4-9]/.test(studioCheck.importedCount), `Expected >=4 beats from Markdown lesson, got ${studioCheck.importedCount}`);
+    console.log(`PASS [14/16] Round 2 Create/Import Studio: live preview, repair hints, JSON auto-repair, and 1-shot Markdown import (${studioCheck.importedCount})`);
+
+    if (screenshotDir) {
+      await cdp.evaluate(`(() => {
+        document.getElementById("ufNewQuestion").click();
+        const input = document.getElementById("ufNewImport");
+        input.value = "# How HTTP Caching Works\\nBrowsers reuse recent responses so pages open fast.\\n\\n## 1. Fresh vs Stale\\nCache-Control sets freshness.\\n- max-age=3600\\n- no-cache\\n\\n## 2. Takeaway\\nTakeaway: Hash asset filenames for safe long caching.";
+        input.dispatchEvent(new Event("input"));
+      })()`);
+      await cdp.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+      await cdp.screenshot(path.join(screenshotDir, "desktop-1280-studio-preview.png"));
+      await cdp.evaluate(`document.getElementById("ufNewDialog").close()`);
+    }
+
+    // 15. Round 2 Interactive chapter-grouped timeline scrubber + word-synced captions + 390px mobile tap targets
+    const scrubberCheck = await cdp.evaluate(`(async () => {
+      const chapButtons = [...document.querySelectorAll("#ufTimeline button.uf-chap-name")];
+      const labels = chapButtons.map(b => b.textContent);
+      if (chapButtons.length < 2) return { chapCount: chapButtons.length, labels };
+      chapButtons[chapButtons.length - 1].click();
+      await new Promise(r => setTimeout(r, 150));
+      const countAfterChapClick = document.getElementById("ufCount").textContent;
+      const activeChap = document.querySelector('#ufTimeline button.uf-chap-name[aria-current="true"]')?.textContent || "";
+
+      // Start playback of beat 0 to verify word-synced .uf-w-current highlight on non-recorded lesson
+      await window.Unfold.engine.step(0, false);
+      window.Unfold.engine.play();
+      await new Promise(r => setTimeout(r, 320));
+      const hasCurrentWord = document.querySelectorAll("#ufCaption .uf-w-current").length > 0;
+      await window.Unfold.engine.pause();
+      return { chapCount: chapButtons.length, labels, countAfterChapClick, activeChap, hasCurrentWord };
+    })()`);
+    assert.ok(scrubberCheck.chapCount >= 3, `Expected >=3 interactive chapter buttons in timeline, got ${scrubberCheck.chapCount}`);
+    assert.ok(!scrubberCheck.countAfterChapClick.startsWith("1 / "), `Clicking last chapter button should jump away from step 1, got ${scrubberCheck.countAfterChapClick}`);
+    assert.ok(scrubberCheck.activeChap.length > 0, "Active chapter button should expose aria-current=true");
+    assert.equal(scrubberCheck.hasCurrentWord, true, "Expected active word-synced .uf-w-current highlight during playback");
+
+    // Verify 390px mobile chapter buttons & Studio preview fit with >=44px tap targets and 0 overflow
+    await cdp.setViewport(390, 844, true);
+    const mobileR2Check = await cdp.evaluate(`(() => {
+      const overflowPlayer = document.documentElement.scrollWidth > window.innerWidth;
+      const chapHeights = [...document.querySelectorAll("#ufTimeline button.uf-chap-name")].map(el => Math.round(el.getBoundingClientRect().height));
+      const minChapHeight = chapHeights.length ? Math.min(...chapHeights) : 0;
+      document.getElementById("ufNewQuestion").click();
+      const input = document.getElementById("ufNewImport");
+      input.value = "# Mobile Studio Check\\nIntro sentence here.\\n\\n## Part One\\nDetails here.\\n- Item A\\n- Item B\\n\\n## Takeaway\\nTakeaway: Fits cleanly on 390px.";
+      input.dispatchEvent(new Event("input"));
+      const dialogRect = document.getElementById("ufNewDialog").getBoundingClientRect();
+      const studioBtns = [...document.querySelectorAll("#ufNewDialog button:not([hidden])")].map(b => ({
+        text: b.textContent.trim(),
+        h: Math.round(b.getBoundingClientRect().height)
+      }));
+      const shortStudioBtns = studioBtns.filter(b => b.h > 0 && b.h < 44);
+      const dialogOverflow = dialogRect.right > window.innerWidth + 1;
+      return { overflowPlayer, minChapHeight, dialogOverflow, shortStudioBtns };
+    })()`);
+    assert.equal(mobileR2Check.overflowPlayer, false, "Mobile 390px player overflow after Round 2 scrubber upgrade");
+    assert.ok(mobileR2Check.minChapHeight >= 44, `Mobile chapter jump buttons must be >=44px tall, got ${mobileR2Check.minChapHeight}px`);
+    assert.equal(mobileR2Check.dialogOverflow, false, "Mobile 390px Studio dialog overflowed viewport");
+    assert.deepEqual(mobileR2Check.shortStudioBtns, [], `Mobile Studio buttons below 44px: ${JSON.stringify(mobileR2Check.shortStudioBtns)}`);
+    if (screenshotDir) {
+      await cdp.screenshot(path.join(screenshotDir, "mobile-390-studio-preview.png"));
+    }
+    await cdp.evaluate(`document.getElementById("ufNewDialog").close()`);
+    console.log(`PASS [15/16] Interactive chapter scrubber (${scrubberCheck.chapCount} chapters), word-synced captions, and 390px >=44px mobile fit`);
+
+    // 16. Round 2 Portable Export: Download JSON + Download self-contained standalone HTML opened in real tab with ?step=2 and XSS payload
+    await cdp.setViewport(1280, 800, false);
+    const exported = await cdp.evaluate(`(async () => {
+      const xssLesson = {
+        kind: "Idea",
+        title: "Portable </script><img src=x onerror=window.__xss=1> Demo",
+        beats: [
+          { chapter: "One", say: "First portable beat.", do: [{ show: { type: "title", text: "Portable Lesson", sub: "Works **offline** with \`zero\` deps" } }] },
+          { chapter: "Two", say: "Second beat deep-link target.", do: [
+            { show: { type: "list", items: ["Offline HTML", "Word-synced voice"], ordered: true, hot: 1 } },
+            { show: { type: "snippet", lines: ["lineOne()", "lineTwo()"] } },
+            { show: { type: "math", lines: ["a = 1", { tex: "b = 2", note: "next" }] } }
+          ] },
+          { say: "Final takeaway beat.", do: [{ show: { type: "callout", text: "Safe </script> export.", tone: "good" } }] }
+        ]
+      };
+      document.getElementById("ufNewQuestion").click();
+      document.getElementById("ufNewImport").value = JSON.stringify(xssLesson);
+      document.getElementById("ufImportPlay").click();
+      await new Promise(r => setTimeout(r, 200));
+
+      const blobs = [];
+      const origCreate = URL.createObjectURL;
+      const origClick = HTMLAnchorElement.prototype.click;
+      URL.createObjectURL = blob => { blobs.push(blob); return origCreate.call(URL, blob); };
+      HTMLAnchorElement.prototype.click = function () { if (!this.download) origClick.call(this); };
+      try {
+        document.getElementById("ufShare").click();
+        await new Promise(r => setTimeout(r, 120));
+        document.getElementById("ufDownloadJson").click();
+        document.getElementById("ufDownloadHtml").click();
+      } finally {
+        URL.createObjectURL = origCreate;
+        HTMLAnchorElement.prototype.click = origClick;
+        document.getElementById("ufShareDialog").close();
+      }
+      return {
+        blobCount: blobs.length,
+        jsonText: blobs[0] ? await blobs[0].text() : "",
+        htmlText: blobs[1] ? await blobs[1].text() : ""
+      };
+    })()`);
+
+    assert.equal(exported.blobCount, 2, `Expected 2 downloaded blobs (JSON + HTML), got ${exported.blobCount}`);
+    const parsedJsonExport = JSON.parse(exported.jsonText);
+    assert.equal(parsedJsonExport.title, "Portable </script><img src=x onerror=window.__xss=1> Demo");
+    assert.ok(exported.htmlText.startsWith("<!DOCTYPE html>"), "Standalone export must be valid HTML5");
+
+    // Serve the exported standalone HTML via temp file in scratch/server? Even better: serve via data/temp route or open in Chrome tab!
+    const tmpHtmlPath = path.join(os.tmpdir(), `unfold-export-${Date.now()}.html`);
+    fs.writeFileSync(tmpHtmlPath, exported.htmlText, "utf8");
+    const exportTab = await cdp.openTab("about:blank");
+    const exportErrors = [];
+    exportTab.on("Runtime.exceptionThrown", p => exportErrors.push(p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || "err"));
+    exportTab.on("Runtime.consoleAPICalled", p => { if (p.type === "error") exportErrors.push("console error"); });
+    try {
+      await exportTab.setViewport(1280, 800, false);
+      await exportTab.navigate(`file://${tmpHtmlPath}?step=2`);
+      const renderedExport = await exportTab.evaluate(`(async () => {
+        const title = document.querySelector("h1")?.textContent || "";
+        const countBefore = document.getElementById("ufCount")?.textContent || "";
+        const preTexts = [...document.querySelectorAll("#ufBoard pre.code-pre")].map(el => el.textContent);
+        const xssTriggered = !!window.__xss;
+        document.getElementById("ufNext")?.click();
+        await new Promise(r => setTimeout(r, 100));
+        const countAfter = document.getElementById("ufCount")?.textContent || "";
+        const overflowDesktop = document.documentElement.scrollWidth > window.innerWidth;
+        return { title, countBefore, countAfter, preTexts, xssTriggered, overflowDesktop };
+      })()`);
+      assert.equal(renderedExport.xssTriggered, false, "XSS payload executed in standalone HTML export!");
+      assert.equal(renderedExport.title, "Portable </script><img src=x onerror=window.__xss=1> Demo");
+      assert.equal(renderedExport.countBefore, "2 / 3", `Standalone HTML did not honor ?step=2 deep link, got ${renderedExport.countBefore}`);
+      assert.deepEqual(renderedExport.preTexts, ["lineOne()\nlineTwo()", "a = 1\nb = 2 — next"], `Standalone snippet/math must join lines with real LF newlines: ${JSON.stringify(renderedExport.preTexts)}`);
+      assert.equal(renderedExport.countAfter, "3 / 3", `Standalone HTML Next button failed, got ${renderedExport.countAfter}`);
+      assert.equal(renderedExport.overflowDesktop, false, "Standalone HTML has desktop horizontal overflow");
+
+      // Regression (Codex P2): toggling Voice off mid-beat in standalone HTML continues playback cleanly instead of stalling on Pause
+      const voiceToggleCheck = await exportTab.evaluate(`(async () => {
+        let activeUtt = null;
+        window.speechSynthesis.speak = u => { activeUtt = u; };
+        window.speechSynthesis.cancel = () => {
+          const u = activeUtt;
+          activeUtt = null;
+          if (u && typeof u.onerror === "function") setTimeout(() => u.onerror({ error: "canceled" }), 10);
+        };
+        // Go to beat 2 (step 2 of 3), speed up to 1.5x, turn Voice on, press Play, then turn Voice off mid-beat
+        document.getElementById("ufBack").click(); // step 2 / 3
+        document.getElementById("ufSpeed").click(); // 1.25x
+        document.getElementById("ufSpeed").click(); // 1.5x
+        const voiceBtn = document.getElementById("ufVoice");
+        if (voiceBtn.getAttribute("aria-pressed") !== "true") voiceBtn.click();
+        document.getElementById("ufPlay").click();
+        await new Promise(r => setTimeout(r, 80));
+        voiceBtn.click(); // Turn Voice off mid-beat -> triggers cancel() + onerror
+        // Wait for step 2 -> step 3 advancement and completion
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          if (document.getElementById("ufCount").textContent === "3 / 3" && document.getElementById("ufPlay").textContent === "Replay") break;
+          await new Promise(r => setTimeout(r, 80));
+        }
+        return {
+          finalCount: document.getElementById("ufCount").textContent,
+          finalPlayLabel: document.getElementById("ufPlay").textContent,
+        };
+      })()`);
+      assert.equal(voiceToggleCheck.finalCount, "3 / 3", `Standalone HTML stalled after turning Voice off mid-beat: ${JSON.stringify(voiceToggleCheck)}`);
+      assert.equal(voiceToggleCheck.finalPlayLabel, "Replay", `Standalone HTML Play button stuck instead of settling to Replay: ${JSON.stringify(voiceToggleCheck)}`);
+      assert.equal(exportErrors.length, 0, `Standalone HTML errors: ${exportErrors.join("; ")}`);
+    } finally {
+      await exportTab.closeTab();
+      try { fs.unlinkSync(tmpHtmlPath); } catch {}
+    }
+    console.log("PASS [16/16] Portable export: Download JSON + self-contained standalone HTML (?step=2, 0 XSS, 0 errors)");
+
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
-    console.log(`ALL 13 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+    console.log(`ALL 16 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
   } finally {
     await cdp.close();
     server.close();

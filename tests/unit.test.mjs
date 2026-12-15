@@ -43,6 +43,7 @@ function createUnfoldVm() {
     "js/blocks-chart.js",
     "js/share.js",
     "js/engine.js",
+    ...(fs.existsSync(path.join(ROOT, "js/studio.js")) ? ["js/studio.js"] : []),
   ]) {
     const code = fs.readFileSync(path.join(ROOT, rel), "utf8");
     vm.runInContext(code, context, { filename: rel });
@@ -552,4 +553,229 @@ test("Security: zero innerHTML assignments across js/ production modules", () =>
     assert.equal(/\.\s*outerHTML\s*=/.test(src), false, `Found outerHTML assignment in js/${name}`);
     assert.equal(/insertAdjacentHTML\s*\(/.test(src), false, `Found insertAdjacentHTML in js/${name}`);
   }
+});
+
+test("Round 2 Studio: inspectInput() auto-repairs fenced/trailing-comma JSON and returns actionable inline repair hints", () => {
+  const U = createUnfoldVm();
+  assert.equal(typeof U.studio?.inspectInput, "function", "Expected U.studio.inspectInput");
+
+  // 1. Fenced JSON with prose + trailing comma + hostile run action auto-repairs cleanly and strips run
+  const messyJson = [
+    "Here is your lesson:",
+    "```json",
+    "{",
+    '  "kind": "Bug",',
+    '  "title": "Floating Point 0.1 + 0.2",',
+    '  "beats": [',
+    '    { "chapter": "Binary", "say": "Computers store numbers in base two.", "do": [{ "show": { "type": "title", "text": "0.1 + 0.2" } }, { "run": "fetch(1)" },] },',
+    '    { "say": "One tenth repeats forever in binary.", "do": [{ "show": { "type": "text", "text": "Just like `1/3` in base ten." } }] },',
+    '    { "say": "Rounding causes the tiny extra digit.", "do": [{ "show": { "type": "callout", "text": "Use integer cents for money.", "tone": "good" } }], },',
+    "  ],",
+    "}",
+    "```",
+    "Hope this helps!",
+  ].join("\n");
+
+  const repaired = U.studio.inspectInput(messyJson);
+  assert.equal(repaired.ok, true, `Expected repaired JSON to succeed: ${JSON.stringify(repaired.issues)}`);
+  assert.equal(repaired.mode, "json");
+  assert.equal(repaired.repaired, true, "Should report that JSON was auto-repaired");
+  assert.equal(repaired.lesson.title, "Floating Point 0.1 + 0.2");
+  assert.equal(repaired.lesson.shared, true, "Imported lessons must be read-only (shared: true)");
+  assert.equal(repaired.lesson.beats.some(b => b.do.some(a => a.run != null)), false, "Run actions must be stripped");
+  assert.equal(repaired.summary.beatCount, 3);
+  assert.equal(repaired.summary.chapterCount, 1);
+  assert.ok(repaired.warnings.some(w => /run/i.test(w)), "Should warn that run actions were stripped");
+
+  // 2. Broken JSON returns specific repair hint
+  const broken = U.studio.inspectInput('{"kind":"Idea","title":"Oops","beats":[{"say":"One"}');
+  assert.equal(broken.ok, false);
+  assert.equal(broken.mode, "invalid");
+  assert.ok(broken.issues.length > 0 && /JSON|brace|bracket|syntax/i.test(broken.issues[0]), `Expected actionable JSON syntax hint, got ${JSON.stringify(broken.issues)}`);
+
+  // 3. Too-short JSON returns exact beat count hint
+  const shortRes = U.studio.inspectInput(JSON.stringify({
+    title: "Short",
+    beats: [{ say: "Only one.", do: [{ show: { type: "title", text: "One" } }] }],
+  }));
+  assert.equal(shortRes.ok, false);
+  assert.ok(shortRes.issues.some(msg => /at least 3 beats/i.test(msg)), `Expected beat count hint, got ${JSON.stringify(shortRes.issues)}`);
+
+  // 4. Boardless JSON returns specific board-content hint
+  const boardless = U.studio.inspectInput(JSON.stringify({
+    title: "Empty Stage",
+    beats: [{ say: "One" }, { say: "Two" }, { say: "Three" }],
+  }));
+  assert.equal(boardless.ok, false);
+  assert.ok(boardless.issues.some(msg => /no board content/i.test(msg)), `Expected boardless hint, got ${JSON.stringify(boardless.issues)}`);
+
+  // 5. Oversize rejected before parsing
+  const huge = U.studio.inspectInput("x".repeat(130 * 1024));
+  assert.equal(huge.ok, false);
+  assert.equal(huge.mode, "oversize");
+});
+
+test("Round 2 Studio: markdownToLesson() turns raw Markdown notes & code fences into a valid multi-chapter Unfold lesson", () => {
+  const U = createUnfoldVm();
+  assert.equal(typeof U.studio?.markdownToLesson, "function", "Expected U.studio.markdownToLesson");
+
+  const md = [
+    "# How DNS Finds a Website",
+    "Every web address starts as a human-readable name.",
+    "",
+    "## 1. Check the cache",
+    "Your browser checks local memory before asking the network.",
+    "- Browser DNS cache",
+    "- Operating system resolver",
+    "- Local router cache",
+    "",
+    "## 2. Ask the resolver",
+    "If the cache misses, a recursive resolver queries root, TLD, and authoritative servers.",
+    "```js",
+    "const ip = await dns.lookup('example.com');",
+    "console.log(ip);",
+    "```",
+    "> DNS is the phonebook of the internet.",
+    "",
+    "## 3. Takeaway",
+    "Takeaway: Caching keeps most lookups under a millisecond.",
+  ].join("\n");
+
+  const inspected = U.studio.inspectInput(md);
+  assert.equal(inspected.ok, true, `Expected Markdown to convert cleanly: ${JSON.stringify(inspected.issues)}`);
+  assert.equal(inspected.mode, "markdown");
+  assert.equal(inspected.lesson.title, "How DNS Finds a Website");
+  assert.equal(inspected.lesson.shared, true, "Markdown-converted lesson must be read-only");
+  assert.ok(inspected.lesson.beats.length >= 4, `Expected >=4 beats, got ${inspected.lesson.beats.length}`);
+  assert.ok(inspected.summary.chapterCount >= 3, `Expected >=3 chapters, got ${inspected.summary.chapterCount}`);
+
+  const allBlocks = inspected.lesson.beats.flatMap(b => b.do.map(a => a.show?.type || (a.edit ? "edit" : "")));
+  assert.ok(allBlocks.includes("title"), "First beat should include a title block");
+  assert.ok(allBlocks.includes("list"), "Bullet list should become a list block");
+  assert.ok(allBlocks.includes("edit") || allBlocks.includes("snippet"), "Fenced code should become an edit or snippet block");
+  assert.ok(allBlocks.includes("quote"), "Blockquote should become a quote block");
+  assert.ok(allBlocks.includes("callout"), "Takeaway should become a callout block");
+  assert.equal(inspected.lesson.beats.some(b => b.do.some(a => a.run != null)), false, "Must never emit run actions");
+
+  // Regression (Codex P1): unsupported/spaced/inline code fence lines must never cause an infinite loop
+  const trickyMd = [
+    "# Tricky Fences",
+    "Inline ```code``` on a line by itself should be handled safely.",
+    "```code```",
+    "## C Sharp Example",
+    "```c#",
+    "Console.WriteLine(\"hi\");",
+    "```",
+    "## Spaced JS Fence",
+    "``` js ",
+    "const x = 1;",
+    "```",
+    "Takeaway: Parser always guarantees forward progress.",
+  ].join("\n");
+  const tricky = U.studio.inspectInput(trickyMd);
+  assert.equal(tricky.ok, true, `Expected tricky Markdown fences to parse without hanging: ${JSON.stringify(tricky.issues)}`);
+  assert.equal(tricky.mode, "markdown");
+  assert.ok(tricky.lesson.beats.length >= 4, `Expected >=4 beats from tricky fences, got ${tricky.lesson.beats.length}`);
+
+  // Regression (Codex P2): Markdown notes containing a fenced JSON example must stay Markdown, not fail as lesson JSON
+  const mdWithJsonExample = [
+    "# Configuring Debug Mode",
+    "Enable verbose logging in your local config file.",
+    "",
+    "## Example config",
+    "```json",
+    "{",
+    '  "debug": true,',
+    '  "port": 8080',
+    "}",
+    "```",
+    "",
+    "## Takeaway",
+    "Takeaway: Keep debug disabled in production.",
+  ].join("\n");
+  const jsonExampleRes = U.studio.inspectInput(mdWithJsonExample);
+  assert.equal(jsonExampleRes.ok, true, `Markdown with fenced JSON example should convert cleanly: ${JSON.stringify(jsonExampleRes.issues)}`);
+  assert.equal(jsonExampleRes.mode, "markdown");
+  assert.equal(jsonExampleRes.lesson.title, "Configuring Debug Mode");
+  assert.ok(jsonExampleRes.lesson.beats.some(b => b.do.some(a => a.show?.type === "snippet")), "Fenced JSON example should become a snippet block");
+});
+
+test("Round 2 Voice word-sync: computeWordOffsets + createBrowserVoice onboundary drives word highlights safely", async () => {
+  const U = createUnfoldVm();
+  assert.equal(typeof U.generation.computeWordOffsets, "function", "Expected U.generation.computeWordOffsets");
+  assert.equal(typeof U.generation.wordIndexForChar, "function", "Expected U.generation.wordIndexForChar");
+
+  const text = "Hot plasma rises, cools, then sinks.";
+  const offsets = U.generation.computeWordOffsets(text);
+  assert.deepEqual(Array.from(offsets), [0, 4, 11, 18, 25, 30]);
+  assert.equal(U.generation.wordIndexForChar(offsets, 0), 0);
+  assert.equal(U.generation.wordIndexForChar(offsets, 11), 2);
+  assert.equal(U.generation.wordIndexForChar(offsets, 27), 4);
+  assert.equal(U.generation.wordIndexForChar(offsets, 999), 5);
+
+  class FakeUtterance {
+    constructor(t) { this.text = t; this.rate = 1; this.lang = ""; this.voice = null; }
+  }
+  const seenWords = [];
+  const boundarySynth = {
+    getVoices() {
+      return [
+        { name: "Remote FR", lang: "fr-FR", localService: false },
+        { name: "Local EN", lang: "en-US", localService: true },
+      ];
+    },
+    speak(u) {
+      assert.equal(u.voice?.name, "Local EN", "Should prefer local English voice");
+      setTimeout(() => u.onboundary?.({ charIndex: 0 }), 4);
+      setTimeout(() => u.onboundary?.({ charIndex: 11 }), 8);
+      setTimeout(() => u.onboundary?.({ charIndex: 30 }), 12);
+      setTimeout(() => u.onend?.(), 16);
+    },
+    cancel() {},
+  };
+  const voice = U.generation.createBrowserVoice(boundarySynth, FakeUtterance, { watchdogMs: 200 });
+  const ok = await voice.speak(text, { rate: 1, onWord: idx => seenWords.push(idx) });
+  assert.equal(ok, true);
+  assert.deepEqual(seenWords, [0, 2, 5]);
+});
+
+test("Round 2 Portable Export: standaloneHtml() builds safe offline HTML with escaped JSON and zero innerHTML", () => {
+  const U = createUnfoldVm();
+  assert.equal(typeof U.share.standaloneHtml, "function", "Expected U.share.standaloneHtml");
+
+  const hostileLesson = {
+    kind: "Bug",
+    title: "XSS </script><img src=x onerror=alert(1)> Test",
+    beats: [
+      {
+        chapter: "Intro",
+        say: "Watch </script> safely.",
+        do: [
+          { show: { type: "title", text: "Safe </script> Title", sub: "**Bold** and `code`" } },
+          { edit: { to: "const x = '</script>';", file: "app.js", lang: "javascript" } },
+          { run: "alert(1)" },
+        ],
+      },
+      {
+        chapter: "Details",
+        say: "Second step with list.",
+        do: [{ show: { type: "list", items: ["One", "Two"], ordered: true, hot: 1 } }],
+      },
+      {
+        say: "Final takeaway.",
+        do: [{ show: { type: "callout", text: "Always escape script payloads.", tone: "good" } }],
+      },
+    ],
+  };
+
+  const html = U.share.standaloneHtml(hostileLesson);
+  assert.ok(html.startsWith("<!DOCTYPE html>"), "Must be a valid standalone HTML5 document");
+  assert.ok(html.includes('id="unfold-data"'), "Must embed lesson JSON in script[type=application/json]");
+  // Must NEVER allow raw </script> inside the embedded JSON or title tag
+  const scriptMatches = html.match(/<\/script>/gi) || [];
+  assert.equal(scriptMatches.length, 2, `Expected exactly 2 closing </script> tags (data + player), got ${scriptMatches.length}`);
+  assert.ok(!html.includes(".innerHTML"), "Standalone HTML runtime must contain zero innerHTML sinks");
+  assert.ok(!html.includes("insertAdjacentHTML"), "Standalone HTML runtime must contain zero insertAdjacentHTML sinks");
+  assert.ok(!html.includes('"run":'), "Standalone HTML export must strip run actions");
+  assert.ok(html.includes("Content-Security-Policy"), "Standalone HTML must include a restrictive CSP meta tag");
 });
