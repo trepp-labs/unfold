@@ -1002,16 +1002,22 @@ async function run() {
           document.getElementById("ufNewQuestion").click();
           document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(raceA))};
           document.getElementById("ufImportPlay").click();
-          await new Promise(r => setTimeout(r, 250));
         })()`),
         tabB.evaluate(`(async () => {
           document.getElementById("ufNewQuestion").click();
           document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(raceB))};
           document.getElementById("ufImportPlay").click();
-          await new Promise(r => setTimeout(r, 250));
         })()`),
       ]);
-      const afterRace = await cdp.evaluate(`JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]").map(l => l.title)`);
+      const afterRace = await cdp.evaluate(`(async () => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const titles = JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]").map(l => l.title);
+          if (titles.includes("Concurrent Race A") && titles.includes("Concurrent Race B")) return titles;
+          await new Promise(r => setTimeout(r, 60));
+        }
+        return JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]").map(l => l.title);
+      })()`);
       assert.ok(afterRace.includes("Concurrent Race A") && afterRace.includes("Concurrent Race B"),
         `Concurrent two-tab save lost a lesson: ${JSON.stringify(afterRace)}`);
 
@@ -1313,10 +1319,37 @@ async function run() {
       await exportTab.closeTab();
       try { fs.unlinkSync(tmpHtmlPath); } catch {}
     }
-    console.log("PASS [16/16] Portable export: Download JSON + self-contained standalone HTML (?step=2, 0 XSS, 0 errors)");
+    console.log("PASS [16/17] Portable export: Download JSON + self-contained standalone HTML (?step=2, 0 XSS, 0 errors)");
+
+    // 17) Page CSP permits connecting to local Mac Kokoro endpoint (127.0.0.1:18793) without securitypolicyviolation
+    await cdp.navigate(`${baseUrl}/`);
+    const kokoroCspCheck = await cdp.evaluate(`(async () => {
+      const violations = [];
+      const onViolation = e => violations.push({ directive: e.violatedDirective, blocked: e.blockedURI });
+      document.addEventListener("securitypolicyviolation", onViolation);
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 500);
+      let fetchOutcome = "ok";
+      try {
+        await fetch("http://127.0.0.1:18793/health", { signal: ac.signal });
+      } catch (err) {
+        fetchOutcome = err?.name || "error";
+      } finally {
+        clearTimeout(t);
+        await new Promise(r => setTimeout(r, 40));
+        document.removeEventListener("securitypolicyviolation", onViolation);
+      }
+      const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") || "";
+      return { csp, violations, fetchOutcome };
+    })()`);
+    assert.ok(kokoroCspCheck.csp.includes("http://127.0.0.1:18793"),
+      `Page CSP missing local Kokoro connect-src allowance: ${kokoroCspCheck.csp}`);
+    assert.equal(kokoroCspCheck.violations.length, 0,
+      `CSP blocked local Kokoro probe: ${JSON.stringify(kokoroCspCheck.violations)}`);
+    console.log("PASS [17/17] Page CSP allows local Mac Kokoro probe (127.0.0.1:18793) with 0 CSP violations");
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
-    console.log(`ALL 16 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+    console.log(`ALL 17 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
   } finally {
     await cdp.close();
     server.close();
