@@ -286,10 +286,148 @@ ${material.trim().slice(0, 12000)}`;
     };
   }
 
+  function createLocalKokoroVoice(options = {}) {
+    const fetchFn = options.fetchImpl || (typeof fetch === "function" ? fetch.bind(globalThis) : null);
+    if (!fetchFn) return options.fallback || null;
+    const healthUrl = options.healthUrl || "http://127.0.0.1:18793/health";
+    const ttsUrl = options.ttsUrl || "http://127.0.0.1:18793/tts";
+    const voice = options.voice || "studio_blend";
+    const probeTimeoutMs = Number.isFinite(options.probeTimeoutMs) ? options.probeTimeoutMs : 500;
+    const synthesisTimeoutMs = Number.isFinite(options.synthesisTimeoutMs) ? options.synthesisTimeoutMs : 8000;
+    const retryCooldownMs = Number.isFinite(options.retryCooldownMs) ? options.retryCooldownMs : 30000;
+    const fallback = options.fallback || null;
+    const playBlob = options.playBlob;
+    const stopAudio = options.stopAudio || (() => {});
+    const nowFn = options.now || (() => Date.now());
+    const makeController = () => {
+      if (typeof options.AbortController === "function") return new options.AbortController();
+      if (typeof AbortController === "function") return new AbortController();
+      const listeners = [];
+      const signal = {
+        aborted: false,
+        addEventListener(_ev, fn) { if (typeof fn === "function") listeners.push(fn); },
+        removeEventListener(_ev, fn) { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); }
+      };
+      return {
+        signal,
+        abort() {
+          if (signal.aborted) return;
+          signal.aborted = true;
+          listeners.splice(0).forEach(fn => { try { fn(); } catch {} });
+        }
+      };
+    };
+
+    let available = null; // null = unknown, true = healthy, false = down
+    let retryAfter = 0;
+    let activeController = null;
+    let activeToken = 0;
+
+    async function checkHealth(signal) {
+      if (available === true) return true;
+      if (available === false && nowFn() < retryAfter) return false;
+      const probeAc = makeController();
+      const onParentAbort = () => probeAc.abort();
+      signal?.addEventListener?.("abort", onParentAbort, {once: true});
+      const timer = setTimeout(() => probeAc.abort(), probeTimeoutMs);
+      try {
+        const res = await fetchFn(healthUrl, {method: "GET", signal: probeAc.signal});
+        available = !!(res && res.ok);
+        if (!available) retryAfter = nowFn() + retryCooldownMs;
+        return available;
+      } catch {
+        if (!signal?.aborted) {
+          available = false;
+          retryAfter = nowFn() + retryCooldownMs;
+        }
+        return false;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener?.("abort", onParentAbort);
+      }
+    }
+
+    return {
+      async speak(text, {rate = 1, onWord} = {}) {
+        this.stop();
+        const myToken = ++activeToken;
+        const ac = makeController();
+        activeController = ac;
+        let synthTimer = null;
+        let timedOut = false;
+        const clearSynthTimer = () => {
+          if (synthTimer != null) { clearTimeout(synthTimer); synthTimer = null; }
+        };
+        try {
+          const ok = await checkHealth(ac.signal);
+          if (ac.signal.aborted || myToken !== activeToken) return false;
+          if (!ok) return fallback ? await fallback.speak(text, {rate, onWord}) : false;
+          const synthPromise = (async () => {
+            const reply = await fetchFn(ttsUrl, {
+              method: "POST",
+              headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({text, voice}),
+              signal: ac.signal
+            });
+            if (!reply || !reply.ok) throw new Error("Local Kokoro unavailable");
+            return await reply.blob();
+          })();
+          const timeoutPromise = new Promise((_, reject) => {
+            synthTimer = setTimeout(() => {
+              timedOut = true;
+              ac.abort();
+              reject(new Error("Local Kokoro synthesis timed out"));
+            }, synthesisTimeoutMs);
+          });
+          let audioBlob;
+          try {
+            audioBlob = await Promise.race([synthPromise, timeoutPromise]);
+          } finally {
+            clearSynthTimer();
+            // Swallow late rejection from synthPromise if timeout won the race.
+            synthPromise.catch(() => {});
+          }
+          if (ac.signal.aborted || myToken !== activeToken) return false;
+          const offsets = typeof onWord === "function" ? computeWordOffsets(text) : null;
+          const played = await playBlob(audioBlob, {
+            rate,
+            onProgress: offsets && offsets.length
+              ? frac => {
+                  if (myToken !== activeToken) return;
+                  const idx = Math.min(offsets.length - 1, Math.max(0, Math.floor(frac * offsets.length)));
+                  onWord(idx);
+                }
+              : null
+          });
+          if (myToken !== activeToken || ac.signal.aborted) return false;
+          if (played) return true;
+          return fallback ? await fallback.speak(text, {rate, onWord}) : false;
+        } catch {
+          clearSynthTimer();
+          if (!timedOut && (ac.signal.aborted || myToken !== activeToken)) return false;
+          if (myToken !== activeToken) return false;
+          available = false;
+          retryAfter = nowFn() + retryCooldownMs;
+          return fallback ? await fallback.speak(text, {rate, onWord}) : false;
+        } finally {
+          clearSynthTimer();
+          if (activeController === ac) activeController = null;
+        }
+      },
+      stop() {
+        activeToken++;
+        activeController?.abort();
+        activeController = null;
+        stopAudio();
+        fallback?.stop?.();
+      }
+    };
+  }
+
   U.generation = {
     prompt, parseResponse, parseScript, cleanScript, cleanAction, stripRunActions,
     parsePositiveInt, lessonFingerprint, createMineStore, createBrowserVoice,
-    computeWordOffsets, wordIndexForChar
+    createLocalKokoroVoice, computeWordOffsets, wordIndexForChar
   };
   if (typeof document === "undefined") return;
 
@@ -374,8 +512,36 @@ ${material.trim().slice(0, 12000)}`;
     }
   };
   const browserVoice = createBrowserVoice(window.speechSynthesis, window.SpeechSynthesisUtterance);
+  const localKokoroVoice = createLocalKokoroVoice({
+    fallback: browserVoice,
+    async playBlob(blob, {rate, onProgress}) {
+      let url;
+      let stopped = false;
+      try {
+        url = URL.createObjectURL(blob);
+        const speakPromise = recordedVoice.speak("", {rate, src: url});
+        if (typeof onProgress === "function") {
+          const tick = () => {
+            if (stopped || !finishDemoAudio) return;
+            if (demoAudio.duration && Number.isFinite(demoAudio.duration) && demoAudio.duration > 0) {
+              onProgress(Math.min(1, demoAudio.currentTime / demoAudio.duration));
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+        return await speakPromise;
+      } finally {
+        stopped = true;
+        if (url) URL.revokeObjectURL(url);
+      }
+    },
+    stopAudio() {
+      recordedVoice.stop();
+    }
+  });
   const voiceBackend = (beat = idx) => cur < U.demos.length && beat !== null ? recordedVoice :
-    tts || (desktopAnswers ? desktopVoice : browserVoice);
+    tts || (desktopAnswers ? desktopVoice : (localKokoroVoice || browserVoice));
   let onBoard = new Map();   // id -> {el, block}
   const editor = U.createEditor ? U.createEditor($("ufEditor")) : null;
 
@@ -683,6 +849,7 @@ ${material.trim().slice(0, 12000)}`;
   }
   function quiet() {
     desktopVoice.stop();
+    localKokoroVoice?.stop();
     browserVoice?.stop();
     if (tts) try { tts.stop(); } catch (e) {}
   }
