@@ -96,7 +96,8 @@
           <button class="uf-btn uf-studio-util" id="ufStudioUpload" type="button" aria-label="Open a .json or .md file">Open file</button>
           <button class="uf-btn uf-studio-util" id="ufStudioSampleMd" type="button">Try Markdown</button>
           <button class="uf-btn uf-studio-util" id="ufStudioSampleJson" type="button">Try JSON</button>
-          <input type="file" id="ufStudioFile" accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain" hidden>
+          <label class="uf-sr" for="ufStudioFile">Open a .json or .md lesson file</label>
+          <input type="file" id="ufStudioFile" aria-label="Open a .json or .md lesson file" accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain" hidden>
         </div>
         <textarea id="ufNewImport" rows="5" placeholder='Paste JSON {"kind":"Idea","title":"...","beats":[...]} or Markdown (# Title, ## Chapter, bullets, ```code```)' spellcheck="false" aria-invalid="false"></textarea>
         <div class="uf-studio-issues" id="ufStudioIssues" role="alert" hidden></div>
