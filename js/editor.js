@@ -104,11 +104,14 @@
     noteEl.hidden = true;
     const cons = el("div", "uf-ed-console");
     const chead = el("div", "uf-ed-chead");
+    /* Tab indents inside the editor, so a keyboard user needs to be told the way out. */
+    const keysHelp = el("span", "uf-ed-keys", "Esc leaves the editor");
+    keysHelp.id = "ufEditorKeys";
     const runBtn = el("button", "uf-ed-run", "Run");
     runBtn.type = "button";
     runBtn.title = "Run the code (Ctrl+Enter)";
     runBtn.disabled = true;
-    chead.append(el("span", "uf-ed-ctitle", "CONSOLE"), runBtn);
+    chead.append(el("span", "uf-ed-ctitle", "CONSOLE"), keysHelp, runBtn);
     const out = el("div", "uf-ed-out");
     out.setAttribute("role", "log");
     out.setAttribute("aria-label", "Console output");
@@ -128,6 +131,7 @@
       value: "", mode: "javascript", theme: "unfold",
       lineNumbers: true, readOnly: "nocursor", tabSize: 2, indentUnit: 2, indentWithTabs: false,
       lineWrapping: true, cursorBlinkRate: 530, viewportMargin: 30, undoDepth: 200,
+      screenReaderLabel: "Code editor",
       extraKeys: {
         Tab(c) { if (c.somethingSelected()) c.indentSelection("add"); else c.replaceSelection("  ", "end"); },
         "Shift-Tab": "indentLess",
@@ -137,6 +141,7 @@
       }
     });
 
+    cm.getInputField().setAttribute("aria-describedby", keysHelp.id);
     /* During a lesson the editor must never scroll the page, only itself. */
     cm.on("scrollCursorIntoView", (c, e) => { if (!editable) e.preventDefault(); });
     cm.on("change", (c, ch) => {

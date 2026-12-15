@@ -160,6 +160,12 @@
   padding:0 10px 0 14px;
 }
 .uf-editor .uf-ed-ctitle{font:600 10.5px/1 var(--body);letter-spacing:.12em;color:var(--faint)}
+.uf-editor .uf-ed-keys{
+  min-width:0;margin:0 10px 0 auto;
+  font:500 11.5px/1.2 var(--body);color:var(--soft);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.uf-editor .uf-ed:not(.uf-ed-live) .uf-ed-keys{display:none}
 .uf-editor .uf-ed-run{
   appearance:none;display:inline-flex;align-items:center;gap:7px;
   height:24px;padding:0 11px 0 9px;border-radius:7px;
