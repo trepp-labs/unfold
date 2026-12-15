@@ -58,17 +58,15 @@
 <div class="uf-page">
   <header class="uf-top">
     <span class="uf-logo">Unfold</span>
-    <p class="uf-tag">Playable explanations. Pause anywhere, change what is on screen, run it, and ask about it.</p>
+    <div class="uf-workspace-controls">
+      <label><span class="uf-theme-label">Theme</span> <select id="ufTheme" aria-label="Theme"><option value="original">Original</option><option value="oxblood">Oxblood steel</option><option value="blueprint">Blueprint</option></select></label>
+      <button class="uf-btn uf-primary" id="ufNewQuestion" type="button" aria-haspopup="dialog">Build a lesson</button>
+    </div>
     <a class="uf-credit" href="https://github.com/trepp-labs" target="_blank" rel="noopener">
       <img src="assets/trepp-labs-mark.webp" alt="" width="36" height="36">
       <span><small>Built by</small>Trepp Labs</span>
     </a>
   </header>
-
-  <div class="uf-workspace-controls">
-    <button class="uf-btn uf-primary" id="ufNewQuestion" type="button" aria-haspopup="dialog">Build a lesson</button>
-    <label><span class="uf-theme-label">Theme</span> <select id="ufTheme" aria-label="Theme"><option value="original">Original</option><option value="oxblood">Oxblood steel</option><option value="blueprint">Blueprint</option></select></label>
-  </div>
   <div class="uf-continue" id="ufContinue" hidden>
     <button class="uf-btn" id="ufContinueBtn" type="button">Continue where you left off</button>
     <span id="ufContinuePlace"></span>
@@ -105,11 +103,14 @@
   </dialog>
   <nav class="uf-tabs" id="ufTabs" aria-label="Choose an explainer"></nav>
   <p class="uf-share-note" id="ufLinkError" role="status" hidden></p>
+  <p class="uf-share-note uf-save-notice" id="ufSaveNotice" role="status" aria-live="polite" hidden></p>
 
   <section class="uf-player" id="ufPlayer" data-kind="bug" data-layout="code" data-state="paused" aria-label="Explainer player">
     <div class="uf-head">
       <span class="uf-kind" id="ufKind"></span>
       <h1 class="uf-title" id="ufTitle" tabindex="-1"></h1>
+      <p class="uf-cover-sub">Find the one-character bug in a JavaScript loop.</p>
+      <button class="uf-btn uf-primary" id="ufBigPlay" type="button">Start lesson</button>
       <button class="uf-btn uf-ask-jump" id="ufAskJump" type="button">Write a question</button>
       <span class="uf-chapter" id="ufChapter"></span>
     </div>
@@ -117,9 +118,6 @@
     <div class="uf-stage" id="ufStage">
       <div class="uf-editor" id="ufEditor"></div>
       <div class="uf-board" id="ufBoard"></div>
-      <button class="uf-bigplay" id="ufBigPlay" type="button" aria-label="Play">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-      </button>
     </div>
 
     <div class="uf-caption">

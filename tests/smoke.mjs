@@ -142,90 +142,109 @@ async function launchChrome() {
     });
   });
 
-  const targetsResp = await fetch(wsUrl.replace(/^ws:/, "http:").replace(/\/devtools\/browser\/.*$/, "/json/list"));
+  const httpBase = wsUrl.replace(/^ws:/, "http:").replace(/\/devtools\/browser\/.*$/, "");
+  const targetsResp = await fetch(`${httpBase}/json/list`);
   const targets = await targetsResp.json();
   const pageTarget = targets.find(t => t.type === "page") || targets[0];
   assert.ok(pageTarget?.webSocketDebuggerUrl, "No page target found in headless Chrome");
 
-  const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener("open", resolve, { once: true });
-    ws.addEventListener("error", reject, { once: true });
-  });
+  const openSockets = [];
+  async function attachTarget(debuggerUrl) {
+    const ws = new WebSocket(debuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      ws.addEventListener("error", reject, { once: true });
+    });
+    openSockets.push(ws);
 
-  let nextId = 1;
-  const pending = new Map();
-  const listeners = new Map();
+    let nextId = 1;
+    const pending = new Map();
+    const listeners = new Map();
 
-  ws.addEventListener("message", event => {
-    const msg = JSON.parse(event.data);
-    if (msg.id && pending.has(msg.id)) {
-      const { resolve, reject } = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) reject(new Error(`CDP ${msg.error.code}: ${msg.error.message}`));
-      else resolve(msg.result);
-    } else if (msg.method && listeners.has(msg.method)) {
-      for (const fn of listeners.get(msg.method)) fn(msg.params);
-    }
-  });
-
-  const cdp = {
-    send(method, params = {}) {
-      const id = nextId++;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        ws.send(JSON.stringify({ id, method, params }));
-      });
-    },
-    on(method, fn) {
-      if (!listeners.has(method)) listeners.set(method, []);
-      listeners.get(method).push(fn);
-    },
-    async evaluate(expression) {
-      const res = await this.send("Runtime.evaluate", {
-        expression,
-        awaitPromise: true,
-        returnByValue: true,
-      });
-      if (res.exceptionDetails) {
-        const desc = res.exceptionDetails.exception?.description || res.exceptionDetails.text;
-        throw new Error(`Page evaluation failed: ${desc}`);
+    ws.addEventListener("message", event => {
+      const msg = JSON.parse(event.data);
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(`CDP ${msg.error.code}: ${msg.error.message}`));
+        else resolve(msg.result);
+      } else if (msg.method && listeners.has(msg.method)) {
+        for (const fn of listeners.get(msg.method)) fn(msg.params);
       }
-      return res.result?.value;
-    },
-    async navigate(url) {
-      const loaded = new Promise(resolve => {
-        const handler = () => resolve();
-        this.on("Page.loadEventFired", handler);
-      });
-      await this.send("Page.navigate", { url });
-      await loaded;
-      await this.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
-    },
-    async setViewport(width, height, mobile = false) {
-      await this.send("Emulation.setDeviceMetricsOverride", {
-        width,
-        height,
-        deviceScaleFactor: mobile ? 2 : 1,
-        mobile,
-      });
-      await this.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
-    },
-    async screenshot(filePath) {
-      const { data } = await this.send("Page.captureScreenshot", { format: "png" });
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, Buffer.from(data, "base64"));
-    },
-    async close() {
-      try { ws.close(); } catch {}
-      try { proc.kill("SIGTERM"); } catch {}
-      try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
-    },
-  };
+    });
 
-  await cdp.send("Page.enable");
-  await cdp.send("Runtime.enable");
-  await cdp.send("Log.enable");
+    const page = {
+      send(method, params = {}) {
+        const id = nextId++;
+        return new Promise((resolve, reject) => {
+          pending.set(id, { resolve, reject });
+          ws.send(JSON.stringify({ id, method, params }));
+        });
+      },
+      on(method, fn) {
+        if (!listeners.has(method)) listeners.set(method, []);
+        listeners.get(method).push(fn);
+      },
+      async evaluate(expression) {
+        const res = await this.send("Runtime.evaluate", {
+          expression,
+          awaitPromise: true,
+          returnByValue: true,
+        });
+        if (res.exceptionDetails) {
+          const desc = res.exceptionDetails.exception?.description || res.exceptionDetails.text;
+          throw new Error(`Page evaluation failed: ${desc}`);
+        }
+        return res.result?.value;
+      },
+      async navigate(url) {
+        await this.send("Page.bringToFront");
+        const loaded = new Promise(resolve => {
+          const handler = () => resolve();
+          this.on("Page.loadEventFired", handler);
+        });
+        await this.send("Page.navigate", { url });
+        await loaded;
+        await this.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+      },
+      async setViewport(width, height, mobile = false) {
+        await this.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height,
+          deviceScaleFactor: mobile ? 2 : 1,
+          mobile,
+        });
+        await this.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+      },
+      async screenshot(filePath) {
+        const { data } = await this.send("Page.captureScreenshot", { format: "png" });
+        fs.mkdirSync(path.dirname(filePath), { recursive: true });
+        fs.writeFileSync(filePath, Buffer.from(data, "base64"));
+      },
+    };
+    await page.send("Page.enable");
+    await page.send("Runtime.enable");
+    await page.send("Log.enable");
+    return page;
+  }
+
+  const cdp = await attachTarget(pageTarget.webSocketDebuggerUrl);
+  cdp.openTab = async (url = "about:blank") => {
+    const resp = await fetch(`${httpBase}/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
+    assert.equal(resp.ok, true, `Failed to open second Chrome tab: HTTP ${resp.status}`);
+    const target = await resp.json();
+    assert.ok(target?.webSocketDebuggerUrl, "Second tab target missing webSocketDebuggerUrl");
+    const tab = await attachTarget(target.webSocketDebuggerUrl);
+    tab.closeTab = async () => {
+      try { await fetch(`${httpBase}/json/close/${target.id}`); } catch {}
+    };
+    return tab;
+  };
+  cdp.close = async () => {
+    for (const sock of openSockets) { try { sock.close(); } catch {} }
+    try { proc.kill("SIGTERM"); } catch {}
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+  };
   return cdp;
 }
 
@@ -256,6 +275,24 @@ async function run() {
     await cdp.setViewport(1280, 800, false);
     await cdp.navigate(`${baseUrl}/`);
 
+    const start = await cdp.evaluate(`(async () => {
+      const player = window.Unfold.engine;
+      const tab = document.querySelector("#ufTabs button");
+      const start = document.getElementById("ufBigPlay");
+      const visible = start.getClientRects().length > 0;
+      start.click();
+      const focused = document.activeElement.id;
+      await player.pause();
+      await player.load(1, false);
+      await player.step(2, false);
+      return {
+        visible, focused,
+        sameTab: tab === document.querySelector("#ufTabs button"),
+        current: [...document.querySelectorAll('#ufTimeline [aria-current="step"]')].map(step => step.dataset.k),
+      };
+    })()`);
+    assert.deepEqual(start, { visible: true, focused: "ufPlay", sameTab: true, current: ["2"] });
+
     // 1. All 6 built-in lessons load & advance cleanly
     const lessonSummary = await cdp.evaluate(`(async () => {
       const U = window.Unfold;
@@ -284,7 +321,7 @@ async function run() {
       assert.equal(item.countEnd, `${item.total} / ${item.total}`, `Lesson ${item.index + 1} final step count mismatch`);
       assert.ok(item.board0 > 0 && item.boardEnd > 0, `Lesson ${item.index + 1} rendered empty board`);
     }
-    console.log("PASS [1/12] All 6 built-in lessons load and advance cleanly");
+    console.log("PASS [1/13] All 6 built-in lessons load and advance cleanly");
 
     // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
     await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -320,7 +357,7 @@ async function run() {
     assert.equal(deepLinkCheck.overflowDesktop, false, "Desktop 1280px has horizontal overflow");
     assert.equal(deepLinkCheck.solarPos, "relative", `Solar diagram CSS did not apply (position=${deepLinkCheck.solarPos})`);
     assert.equal(deepLinkCheck.solarRadius, "50%", `Solar diagram CSS did not apply (borderRadius=${deepLinkCheck.solarRadius})`);
-    console.log(`PASS [2/12] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
+    console.log(`PASS [2/13] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
 
     if (screenshotDir) {
       await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -370,7 +407,7 @@ async function run() {
     ]) {
       assert.ok(exportCheck.md.includes(needle), `Markdown export missing expected text: ${needle}\n---\n${exportCheck.md}`);
     }
-    console.log("PASS [3/12] notes() & markdown() export all 9 blocks-text.js block types cleanly");
+    console.log("PASS [3/13] notes() & markdown() export all 9 blocks-text.js block types cleanly");
 
     // 4. demoLink() preserves ?step=N
     const linkCheck = await cdp.evaluate(`(async () => {
@@ -385,7 +422,7 @@ async function run() {
     assert.ok(linkCheck.linkStep1.includes("lesson=6") && !linkCheck.linkStep1.includes("step="), `Unexpected step-1 demoLink: ${linkCheck.linkStep1}`);
     assert.ok(linkCheck.linkStep3.includes("lesson=6") && linkCheck.linkStep3.includes("step=3"), `Expected lesson=6&step=3 in demoLink, got: ${linkCheck.linkStep3}`);
     assert.equal(linkCheck.hasDeadOpenDesktop, false, "Dead #ufOpenDesktop element should be removed");
-    console.log(`PASS [4/12] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
+    console.log(`PASS [4/13] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
 
     // 5. Hosted "Build a lesson" 2-step web flow (Copy prompt + Import & Play)
     const webFlowCheck = await cdp.evaluate(`(async () => {
@@ -468,23 +505,52 @@ async function run() {
     assert.equal(importResult.title, "Imported Hash Table Lesson", `Unexpected imported title: ${importResult.title}`);
     assert.equal(importResult.count, "1 / 3", `Unexpected imported count: ${importResult.count}`);
     assert.equal(importResult.shareLinkEnabled, true, "Imported lesson should produce a shareable link");
-    console.log("PASS [5/12] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
+    console.log("PASS [5/13] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
 
-    // 6. Mobile 390px layout & visual proof
+    // 6. Mobile 390px layout, >=44px tap targets, controls below caption/timeline & visual proof
     await cdp.setViewport(390, 844, true);
     await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
     const mobileCheck = await cdp.evaluate(`(() => {
       const overflowMobile = document.documentElement.scrollWidth > window.innerWidth;
-      return { overflowMobile, width: window.innerWidth, scrollWidth: document.documentElement.scrollWidth };
+      const tapTargets = [
+        ...document.querySelectorAll(".uf-bar .uf-btn:not([hidden]), #ufNewQuestion, #ufTheme, .uf-replay-step, .uf-ask-jump, #ufTimeline .uf-seg, .uf-diagram-jump"),
+      ].map(el => {
+        const r = el.getBoundingClientRect();
+        return { id: el.id || el.className, w: Math.round(r.width), h: Math.round(r.height) };
+      }).filter(t => t.w > 0);
+      const tooShort = tapTargets.filter(t => t.h < 44);
+      return { overflowMobile, width: window.innerWidth, scrollWidth: document.documentElement.scrollWidth, tapCount: tapTargets.length, tooShort };
     })()`);
     assert.equal(mobileCheck.overflowMobile, false, `Mobile 390px horizontal overflow: scrollWidth=${mobileCheck.scrollWidth} > innerWidth=${mobileCheck.width}`);
+    assert.deepEqual(mobileCheck.tooShort, [], `Mobile tap targets below 44px height: ${JSON.stringify(mobileCheck.tooShort)}`);
     if (screenshotDir) {
       await cdp.screenshot(path.join(screenshotDir, "mobile-390-player.png"));
       await cdp.evaluate(`document.getElementById("ufNewQuestion").click()`);
       await cdp.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
       await cdp.screenshot(path.join(screenshotDir, "mobile-390-build-dialog.png"));
     }
-    console.log("PASS [6/12] Mobile 390px layout has zero horizontal overflow");
+    for (const width of [390, 511]) {
+      await cdp.setViewport(width, 826, true);
+      await cdp.navigate(`${baseUrl}/?lesson=5&step=3`);
+      const finalStep = await cdp.evaluate(`(() => {
+        document.getElementById("ufPlayer").scrollIntoView({block: "start"});
+        const bottom = selector => document.querySelector(selector).getBoundingClientRect().bottom;
+        return {
+          count: document.getElementById("ufCount").textContent,
+          caption: bottom(".uf-caption"),
+          timeline: bottom("#ufTimeline"),
+          controls: document.querySelector(".uf-bar").getBoundingClientRect().top,
+        };
+      })()`);
+      assert.equal(finalStep.count, "3 / 3");
+      assert.ok(finalStep.controls >= Math.max(finalStep.caption, finalStep.timeline) - 1,
+        `Mobile controls overlap the final step at ${width}px: ${JSON.stringify(finalStep)}`);
+      if (screenshotDir) {
+        await cdp.evaluate('document.querySelector(".uf-bar").scrollIntoView({block: "end"})');
+        await cdp.screenshot(path.join(screenshotDir, `mobile-${width}-end.png`));
+      }
+    }
+    console.log(`PASS [6/13] Mobile 390px/511px layout fits, ${mobileCheck.tapCount} tap targets >=44px, controls clear caption & timeline`);
 
     // 7. P1 Security: imported beat-0 run is stripped, never persisted, and manual worker Run cannot bypass network locks
     await cdp.setViewport(1280, 800, false);
@@ -589,7 +655,7 @@ async function run() {
     assert.equal(reloadCheck.runBtnDisabled, true, "Saved imported lesson must remain read-only after reload");
     assert.equal(reloadCheck.consoleOut, "", "Saved imported lesson must not auto-run after reload");
     assert.equal(probeHits.length, 0, `Reloaded imported lesson leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
-    console.log("PASS [7/12] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
+    console.log("PASS [7/13] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
 
     // 8. Strict ?lesson/?step validation, draft preservation on invalid step, CSP worker/feature-detection + QR, and malformed/NUL URL 400
     // Seed a saved draft on lesson 1 step 1, then visit an invalid step with ?question= to ensure it is NOT overwritten
@@ -684,7 +750,7 @@ async function run() {
     assert.equal(badUrlResp.status, 400, `Expected 400 for malformed URI encoding, got ${badUrlResp.status}`);
     const nulUrlResp = await fetch(`${baseUrl}/%00`);
     assert.equal(nulUrlResp.status, 400, `Expected 400 for NUL byte URI path, got ${nulUrlResp.status}`);
-    console.log("PASS [8/12] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
+    console.log("PASS [8/13] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
 
     // 9. Share link round trip for an imported lesson, at every one of its steps. Bugs: the link dropped the current
     // step (built-in lessons keep it), and a short link left in the address was shared in place of the lesson on screen.
@@ -758,7 +824,7 @@ async function run() {
       assert.equal(reopened.errorHidden, true, "Shared link must open without a link error");
       assert.equal(reopened.notes, shared.notes, "Shared link must open the same lesson content");
     }
-    console.log(`PASS [9/12] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
+    console.log(`PASS [9/13] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
 
     // 10. Markdown download and print notes keep the player's **bold** and `code`. Bug: both showed the raw markers.
     // The page is the shared link reopened at the last step above.
@@ -773,7 +839,7 @@ async function run() {
     assert.ok(reopened.notes.split("\n").includes("That overlap is called a **collision**."), `Markdown download must keep bold text:\n${reopened.notes}`);
     assert.deepEqual(exportFormatting.printBold, ["collision"], "Print notes must show bold text in bold");
     assert.ok(!exportFormatting.printText.includes("**"), `Print notes must not show raw ** markers: ${exportFormatting.printText}`);
-    console.log("PASS [10/12] Markdown download and print notes keep bold and code formatting");
+    console.log("PASS [10/13] Markdown download and print notes keep bold and code formatting");
 
     // 11. An invalid-link message clears once another lesson is opened. Bug: it kept saying the first lesson was shown.
     await cdp.navigate(`${baseUrl}/?lesson=0`);
@@ -787,7 +853,7 @@ async function run() {
     assert.equal(linkErrorCheck.shownAtStart, true, "Expected #ufLinkError for ?lesson=0");
     assert.equal(linkErrorCheck.title, "A vinaigrette that holds", `Expected lesson 3 after picking its tab, got ${linkErrorCheck.title}`);
     assert.equal(linkErrorCheck.hiddenAfter, true, "Invalid-link message must clear after another lesson is opened");
-    console.log("PASS [11/12] Invalid-link message clears after another lesson is opened");
+    console.log("PASS [11/13] Invalid-link message clears after another lesson is opened");
 
     // 12. Keyboard. Bugs: Next lesson dropped focus to the page, and the code editor kept Tab with no stated way out.
     await cdp.navigate(`${baseUrl}/?lesson=2&step=13`);
@@ -819,10 +885,183 @@ async function run() {
     await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     assert.equal(await cdp.evaluate(`!!document.activeElement.closest(".CodeMirror")`), false, "Escape must move focus out of the code editor");
-    console.log("PASS [12/12] Next lesson keeps keyboard focus; code editor states and honours its Escape exit");
+    console.log("PASS [12/13] Next lesson keeps keyboard focus; code editor states and honours its Escape exit");
+
+    // 13. P1-27 Multi-tab lesson-save concurrency (real two tabs in one Chrome profile sharing localStorage + Web Locks)
+    await cdp.setViewport(1280, 800, false);
+    await cdp.navigate(`${baseUrl}/`);
+    const seedLesson = {
+      kind: "Idea",
+      title: "Old lesson",
+      shared: true,
+      beats: [
+        { chapter: "Start", say: "Old step one.", do: [{ show: { type: "title", text: "Old lesson" } }] },
+        { say: "Old step two.", do: [{ show: { type: "text", text: "Middle." } }] },
+        { say: "Old step three.", do: [{ show: { type: "callout", text: "Old takeaway." } }] }
+      ]
+    };
+    const lessonA = {
+      kind: "Idea",
+      title: "Made in tab A",
+      shared: true,
+      beats: [
+        { chapter: "Start", say: "Tab A step one.", do: [{ show: { type: "title", text: "Made in tab A" } }] },
+        { say: "Tab A step two.", do: [{ show: { type: "text", text: "From A." } }] },
+        { say: "Tab A step three.", do: [{ show: { type: "callout", text: "Takeaway A." } }] }
+      ]
+    };
+    const lessonB = {
+      kind: "Idea",
+      title: "Made in tab B",
+      shared: true,
+      beats: [
+        { chapter: "Start", say: "Tab B step one.", do: [{ show: { type: "title", text: "Made in tab B" } }] },
+        { say: "Tab B step two.", do: [{ show: { type: "text", text: "From B." } }] },
+        { say: "Tab B step three.", do: [{ show: { type: "callout", text: "Takeaway B." } }] }
+      ]
+    };
+    await cdp.evaluate(`localStorage.setItem("unfold.v2.mine", ${JSON.stringify(JSON.stringify([seedLesson]))})`);
+    await cdp.navigate(`${baseUrl}/`);
+
+    const tabB = await cdp.openTab("about:blank");
+    try {
+      await tabB.setViewport(1280, 800, false);
+      await tabB.navigate(`${baseUrl}/?lesson=2&step=2`);
+      await tabB.evaluate(`(() => {
+        const q = document.getElementById("ufQ");
+        q.focus();
+        q.value = "Keep my focus";
+      })()`);
+
+      // Tab A imports "Made in tab A"
+      await cdp.evaluate(`(async () => {
+        document.getElementById("ufNewQuestion").click();
+        document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(lessonA))};
+        document.getElementById("ufImportPlay").click();
+        await new Promise(r => setTimeout(r, 200));
+      })()`);
+
+      // Tab B must receive "Made in tab A" via storage event without interrupting active lesson, step, or focus
+      await tabB.evaluate(`new Promise(r => setTimeout(r, 150))`);
+      const tabBAfterA = await tabB.evaluate(`(() => ({
+        tabs: [...document.querySelectorAll("#ufTabs .uf-tab span")].map(el => el.textContent),
+        title: document.getElementById("ufTitle").textContent,
+        count: document.getElementById("ufCount").textContent,
+        activeId: document.activeElement?.id || "",
+        draft: document.getElementById("ufQ").value,
+      }))()`);
+      assert.ok(tabBAfterA.tabs.includes("Made in tab A"), `Tab B did not sync Tab A's lesson via storage event: ${JSON.stringify(tabBAfterA.tabs)}`);
+      assert.equal(tabBAfterA.count.startsWith("2 / "), true, `Storage sync disturbed Tab B's step: ${tabBAfterA.count}`);
+      assert.equal(tabBAfterA.activeId, "ufQ", `Storage sync stole focus in Tab B: ${tabBAfterA.activeId}`);
+      assert.equal(tabBAfterA.draft, "Keep my focus", "Storage sync disturbed Tab B's draft");
+
+      // Tab B now imports "Made in tab B" without reloading
+      await tabB.evaluate(`(async () => {
+        document.getElementById("ufNewQuestion").click();
+        document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(lessonB))};
+        document.getElementById("ufImportPlay").click();
+        await new Promise(r => setTimeout(r, 200));
+      })()`);
+
+      await cdp.evaluate(`new Promise(r => setTimeout(r, 150))`);
+      const afterBoth = await cdp.evaluate(`(() => ({
+        stored: JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]").map(l => l.title),
+        tabATabs: [...document.querySelectorAll("#ufTabs .uf-tab span")].map(el => el.textContent),
+      }))()`);
+      const tabBTabs = await tabB.evaluate(`[...document.querySelectorAll("#ufTabs .uf-tab span")].map(el => el.textContent)`);
+      assert.deepEqual(afterBoth.stored, ["Old lesson", "Made in tab A", "Made in tab B"],
+        `Two-tab save race lost a lesson in localStorage: ${JSON.stringify(afterBoth.stored)}`);
+      assert.ok(afterBoth.tabATabs.includes("Made in tab A") && afterBoth.tabATabs.includes("Made in tab B"),
+        `Tab A tabs missing saved lessons: ${JSON.stringify(afterBoth.tabATabs)}`);
+      assert.ok(tabBTabs.includes("Made in tab A") && tabBTabs.includes("Made in tab B"),
+        `Tab B tabs missing saved lessons: ${JSON.stringify(tabBTabs)}`);
+
+      // Overlapping concurrent saves across Tab A and Tab B via Promise.all
+      const raceA = {
+        kind: "Idea",
+        title: "Concurrent Race A",
+        shared: true,
+        beats: [
+          { chapter: "Start", say: "Race A step one.", do: [{ show: { type: "title", text: "Concurrent Race A" } }] },
+          { say: "Race A step two.", do: [{ show: { type: "text", text: "Body A." } }] },
+          { say: "Race A step three.", do: [{ show: { type: "callout", text: "End A." } }] }
+        ]
+      };
+      const raceB = {
+        kind: "Idea",
+        title: "Concurrent Race B",
+        shared: true,
+        beats: [
+          { chapter: "Start", say: "Race B step one.", do: [{ show: { type: "title", text: "Concurrent Race B" } }] },
+          { say: "Race B step two.", do: [{ show: { type: "text", text: "Body B." } }] },
+          { say: "Race B step three.", do: [{ show: { type: "callout", text: "End B." } }] }
+        ]
+      };
+      await Promise.all([
+        cdp.evaluate(`(async () => {
+          document.getElementById("ufNewQuestion").click();
+          document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(raceA))};
+          document.getElementById("ufImportPlay").click();
+          await new Promise(r => setTimeout(r, 250));
+        })()`),
+        tabB.evaluate(`(async () => {
+          document.getElementById("ufNewQuestion").click();
+          document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(raceB))};
+          document.getElementById("ufImportPlay").click();
+          await new Promise(r => setTimeout(r, 250));
+        })()`),
+      ]);
+      const afterRace = await cdp.evaluate(`JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]").map(l => l.title)`);
+      assert.ok(afterRace.includes("Concurrent Race A") && afterRace.includes("Concurrent Race B"),
+        `Concurrent two-tab save lost a lesson: ${JSON.stringify(afterRace)}`);
+
+      // Reload confirms all five survive persistence
+      await cdp.navigate(`${baseUrl}/`);
+      const afterReload = await cdp.evaluate(`[...document.querySelectorAll("#ufTabs .uf-tab span")].map(el => el.textContent)`);
+      assert.ok(
+        ["Old lesson", "Made in tab A", "Made in tab B", "Concurrent Race A", "Concurrent Race B"].every(t => afterReload.includes(t)),
+        `Reload lost saved lessons: ${JSON.stringify(afterReload)}`
+      );
+
+      // No-lock fallback: without navigator.locks, retains lesson for session, shows explicit warning, and does not clobber storage
+      const noLockCheck = await cdp.evaluate(`(async () => {
+        Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+        const sessionLesson = {
+          kind: "Idea",
+          title: "Session Only Fallback",
+          beats: [
+            { chapter: "Start", say: "Step one.", do: [{ show: { type: "title", text: "Session Only Fallback" } }] },
+            { say: "Step two.", do: [{ show: { type: "text", text: "Kept in memory." } }] },
+            { say: "Step three.", do: [{ show: { type: "callout", text: "Unsaved warning visible." } }] }
+          ]
+        };
+        document.getElementById("ufNewQuestion").click();
+        document.getElementById("ufNewImport").value = JSON.stringify(sessionLesson);
+        document.getElementById("ufImportPlay").click();
+        await new Promise(r => setTimeout(r, 200));
+        const notice = document.getElementById("ufSaveNotice");
+        return {
+          title: document.getElementById("ufTitle").textContent,
+          noticeHidden: notice.hidden,
+          noticeText: notice.textContent,
+          storedTitles: JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]").map(l => l.title),
+        };
+      })()`);
+      assert.equal(noLockCheck.title, "Session Only Fallback");
+      assert.equal(noLockCheck.noticeHidden, false, "Expected explicit unsaved warning when navigator.locks is unavailable");
+      assert.ok(/not saved|session only/i.test(noLockCheck.noticeText), `Unexpected unsaved warning: ${noLockCheck.noticeText}`);
+      assert.ok(
+        ["Old lesson", "Made in tab A", "Made in tab B", "Concurrent Race A", "Concurrent Race B"].every(t => noLockCheck.storedTitles.includes(t)),
+        "No-lock fallback must not clobber existing localStorage"
+      );
+
+      console.log("PASS [13/13] P1-27 multi-tab save race fixed (sequential + concurrent + storage sync + reload + no-lock fallback)");
+    } finally {
+      await tabB.closeTab();
+    }
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
-    console.log(`ALL 12 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+    console.log(`ALL 13 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
   } finally {
     await cdp.close();
     server.close();

@@ -2,7 +2,7 @@
 (function () {
   const U = window.Unfold;
   if (!U || !U.blocks || !U.util) return;
-  const {el, str, int, inline, moving} = U.util;
+  const {el, str, int, renderInline, moving} = U.util;
   const SVGNS = "http://www.w3.org/2000/svg";
 
   /* ---------- helpers ---------- */
@@ -193,7 +193,7 @@
     row.appendChild(body);
     if (note) {
       const side = el("div", "uf-math-note");
-      side.innerHTML = inline(note);
+      renderInline(side, note);
       row.appendChild(side);
     }
     return row;

@@ -95,7 +95,156 @@ ${material.trim().slice(0, 12000)}`;
     return lesson;
   }
 
-  U.generation = {prompt, parseResponse, parseScript, cleanScript, cleanAction, stripRunActions, parsePositiveInt};
+  const MINE_KEY = "unfold.v2.mine";
+  const MAX_SAVED_LESSONS = 6;
+  function canonicalJson(val) {
+    if (val === null || typeof val !== "object") return JSON.stringify(val);
+    if (Array.isArray(val)) return "[" + val.map(canonicalJson).join(",") + "]";
+    const keys = Object.keys(val).sort();
+    return "{" + keys
+      .filter(k => val[k] !== undefined)
+      .map(k => JSON.stringify(k) + ":" + canonicalJson(val[k]))
+      .join(",") + "}";
+  }
+  function lessonFingerprint(raw) {
+    const clean = cleanScript(raw);
+    return canonicalJson({
+      kind: clean.kind,
+      title: clean.title,
+      shared: !!clean.shared,
+      beats: clean.beats,
+    });
+  }
+  function createMineStore(options = {}) {
+    const key = options.key || MINE_KEY;
+    const maxSaved = Number.isInteger(options.maxSaved) && options.maxSaved > 0 ? options.maxSaved : MAX_SAVED_LESSONS;
+    const getStorage = () => (typeof options.storage === "function" ? options.storage() : options.storage);
+    const getLocks = () => (typeof options.locks === "function" ? options.locks() : options.locks);
+
+    function read() {
+      const storage = getStorage();
+      if (!storage || typeof storage.getItem !== "function") return [];
+      try {
+        const parsed = JSON.parse(storage.getItem(key) || "[]");
+        if (!Array.isArray(parsed)) return [];
+        const byFp = new Map();
+        for (const item of parsed) {
+          try {
+            const clean = cleanScript(item);
+            const fp = lessonFingerprint(clean);
+            byFp.delete(fp);
+            byFp.set(fp, clean);
+          } catch {}
+        }
+        return [...byFp.values()].slice(-maxSaved);
+      } catch {
+        return [];
+      }
+    }
+
+    async function save(rawLesson) {
+      const lesson = cleanScript(rawLesson);
+      const fingerprint = lessonFingerprint(lesson);
+      const lockMgr = getLocks();
+      if (!lockMgr || typeof lockMgr.request !== "function") {
+        return {saved: false, reason: "no-lock", lesson, fingerprint, lessons: read()};
+      }
+      let lockAcquired = false;
+      try {
+        return await lockMgr.request(key, async () => {
+          lockAcquired = true;
+          const storage = getStorage();
+          if (!storage || typeof storage.setItem !== "function") {
+            return {saved: false, reason: "storage-error", lesson, fingerprint, lessons: []};
+          }
+          const current = read();
+          const merged = current.filter(item => lessonFingerprint(item) !== fingerprint);
+          merged.push(lesson);
+          const kept = merged.slice(-maxSaved);
+          try {
+            storage.setItem(key, JSON.stringify(kept));
+          } catch {
+            return {saved: false, reason: "storage-error", lesson, fingerprint, lessons: current};
+          }
+          return {saved: true, reason: null, lesson, fingerprint, lessons: kept};
+        });
+      } catch {
+        return {
+          saved: false,
+          reason: lockAcquired ? "storage-error" : "no-lock",
+          lesson,
+          fingerprint,
+          lessons: read(),
+        };
+      }
+    }
+
+    return {key, maxSaved, read, save};
+  }
+
+  function createBrowserVoice(synth, UtteranceCtor, options = {}) {
+    if (!synth || typeof synth.speak !== "function" || typeof UtteranceCtor !== "function") return null;
+    let cancelUtterance = null;
+    // Pin the active utterance so WebKit/Safari cannot GC it before onend fires.
+    let activeUtterance = null;
+    const defaultLang = options.lang || "en";
+    return {
+      speak(text, {rate = 1} = {}) {
+        this.stop();
+        return new Promise(resolve => {
+          let utterance;
+          try {
+            utterance = new UtteranceCtor(text);
+            utterance.rate = rate;
+            utterance.lang = (typeof document !== "undefined" && document.documentElement?.lang) || defaultLang;
+          } catch {
+            resolve(false);
+            return;
+          }
+          const watchdogMs = typeof options.watchdogMs === "function"
+            ? options.watchdogMs(text, rate)
+            : Number.isFinite(options.watchdogMs)
+              ? options.watchdogMs
+              : Math.max(4000, Math.ceil((String(text).length * 95 + 3500) / Math.max(0.5, rate)));
+          let settledVoice = false;
+          let timer = null;
+          const finish = (value, shouldCancel) => {
+            if (settledVoice) return;
+            settledVoice = true;
+            if (timer != null) { clearTimeout(timer); timer = null; }
+            utterance.onend = utterance.onerror = null;
+            if (activeUtterance === utterance) activeUtterance = null;
+            if (cancelUtterance === cancelThis) cancelUtterance = null;
+            if (shouldCancel) { try { synth.cancel?.(); } catch {} }
+            resolve(value);
+          };
+          const cancelThis = () => finish(false, false);
+          activeUtterance = utterance;
+          cancelUtterance = cancelThis;
+          utterance.onend = () => finish(true, false);
+          utterance.onerror = () => finish(false, false);
+          timer = setTimeout(() => finish(false, true), watchdogMs);
+          try {
+            if (synth.paused && typeof synth.resume === "function") synth.resume();
+            synth.speak(utterance);
+          } catch {
+            finish(false, true);
+          }
+        });
+      },
+      stop() {
+        if (cancelUtterance) {
+          cancelUtterance();
+          try { synth.cancel?.(); } catch {}
+        }
+      },
+    };
+  }
+
+  U.generation = {
+    prompt, parseResponse, parseScript, cleanScript, cleanAction, stripRunActions,
+    parsePositiveInt, lessonFingerprint, createMineStore, createBrowserVoice
+  };
   if (typeof document === "undefined") return;
 
   const util = U.util, el = util.el;
@@ -110,7 +259,7 @@ ${material.trim().slice(0, 12000)}`;
   let playing = false, restartBeat = false, token = 0, session = 0, speed = 1;
   const voiceButton = $("ufVoice");
   const demoAudio = new Audio();
-  let finishDemoAudio, demoAudioStarted;
+  let finishDemoAudio, demoAudioStarted = Promise.resolve(false);
   const recordedVoice = {
     speak(_text, {rate, beat, src}) {
       this.stop();
@@ -126,13 +275,19 @@ ${material.trim().slice(0, 12000)}`;
         finishDemoAudio = finish;
         demoAudio.onended = () => finish(true);
         demoAudio.onerror = () => finish(false);
-        demoAudioStarted = demoAudio.play().then(() => true, () => {
+        try {
+          const playPromise = demoAudio.play();
+          demoAudioStarted = playPromise && typeof playPromise.then === "function"
+            ? playPromise.then(() => true, () => { finish(false); return false; })
+            : Promise.resolve(true);
+        } catch {
+          demoAudioStarted = Promise.resolve(false);
           finish(false);
-          return false;
-        });
+        }
       });
     },
     stop() {
+      demoAudioStarted = Promise.resolve(false);
       demoAudio.pause();
       finishDemoAudio?.(false);
     }
@@ -172,29 +327,7 @@ ${material.trim().slice(0, 12000)}`;
       recordedVoice.stop();
     }
   };
-  let cancelUtterance;
-  const browserVoice = window.speechSynthesis && window.SpeechSynthesisUtterance ? {
-    speak(text, {rate}) {
-      this.stop();
-      return new Promise(resolve => {
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = rate;
-        utterance.lang = document.documentElement.lang;
-        const finish = value => {
-          utterance.onend = utterance.onerror = null;
-          cancelUtterance = null;
-          resolve(value);
-        };
-        cancelUtterance = () => finish(false);
-        utterance.onend = () => finish(true);
-        utterance.onerror = () => finish(false);
-        window.speechSynthesis.speak(utterance);
-      });
-    },
-    stop() {
-      if (cancelUtterance) { cancelUtterance(); window.speechSynthesis.cancel(); }
-    }
-  } : null;
+  const browserVoice = createBrowserVoice(window.speechSynthesis, window.SpeechSynthesisUtterance);
   const voiceBackend = (beat = idx) => cur < U.demos.length && beat !== null ? recordedVoice :
     tts || (desktopAnswers ? desktopVoice : browserVoice);
   let onBoard = new Map();   // id -> {el, block}
@@ -428,10 +561,17 @@ ${material.trim().slice(0, 12000)}`;
     if (editor) editor.reset();
     clearBoard();
     const bs = beats();
+    // Board-only chapters replace the entire stage. Code lessons carry editor state across chapters.
+    let first = 0;
+    if (player.dataset.layout === "board") {
+      for (let k = i; k > 0; k--) {
+        if (bs[k].chapter) { first = k; break; }
+      }
+    }
     let lastEdit = -1, n = 0;
-    for (let k = 0; k <= i; k++) (bs[k].do || []).forEach(a => { if (a.edit) lastEdit = n; n++; });
+    for (let k = first; k <= i; k++) (bs[k].do || []).forEach(a => { if (a.edit) lastEdit = n; n++; });
     n = 0;
-    for (let k = 0; k <= i; k++) {
+    for (let k = first; k <= i; k++) {
       if (bs[k].chapter) clearBoard();
       for (const a of (bs[k].do || [])) {
         const stale = a.run != null && n < lastEdit; n++;
@@ -458,10 +598,11 @@ ${material.trim().slice(0, 12000)}`;
   }
   function revealWords(words, ms, my) {
     const t0 = performance.now();
+    let revealed = 0;
     (function tick() {
       if (my !== token) return;
       const n = Math.min(words.length, Math.ceil((performance.now() - t0) / ms * words.length));
-      for (let i = 0; i < n; i++) words[i].classList.remove("uf-w-dim");
+      while (revealed < n) words[revealed++].classList.remove("uf-w-dim");
       if (n < words.length) requestAnimationFrame(tick);
     })();
   }
@@ -580,8 +721,10 @@ ${material.trim().slice(0, 12000)}`;
     if (playing) return;
     const n = beats().length, my = ++session;
     playing = true; player.classList.remove("uf-fresh");
-    // Bring the caption, and on wide screens the controls under it, into view.
-    $("ufCaption").parentElement.scrollIntoView({block: "nearest", behavior: util.reduced ? "auto" : "smooth"});
+    if (fresh && player.dataset.layout === "code") editor?.refresh();
+    const narrowCode = player.dataset.layout === "code" && matchMedia("(max-width: 820px)").matches;
+    const target = narrowCode ? $("ufStage") : captionEl.parentElement;
+    target.scrollIntoView({block: narrowCode ? "start" : "nearest", behavior: util.reduced ? "auto" : "smooth"});
     const replay = restartBeat;
     let next = replay ? idx : (fresh || idx >= n - 1) ? 0 : idx + 1;
     restartBeat = false; fresh = false; ui();
@@ -601,14 +744,16 @@ ${material.trim().slice(0, 12000)}`;
     restartBeat = !settled;
     session++; playing = false; quiet();
     fresh = false; player.classList.remove("uf-fresh");
-    if (!settled) await rebuild(idx);
+    if (!settled && !(await rebuild(idx))) return;
     if (editor) editor.setEditable(!script().shared);
     ui();
   }
   async function step(to, animate) {
     const n = beats().length; to = clamp(to, 0, n - 1);
-    const my = ++session; restartBeat = false; playing = false; quiet(); fresh = false; player.classList.remove("uf-fresh");
+    const my = ++session, leavingCover = fresh && player.hasAttribute("data-cart");
+    restartBeat = false; playing = false; quiet(); fresh = false; player.classList.remove("uf-fresh");
     if (editor) editor.setEditable(false);
+    if (leavingCover) editor?.refresh();
     if (animate) {
       if (!(to === idx + 1 && settled && !(editor && editor.dirty()))) { await rebuild(to - 1); if (my !== session) return; }
       // A single animated step counts as playing, so Pause and Space stop it.
@@ -690,6 +835,8 @@ ${material.trim().slice(0, 12000)}`;
     });
     $("ufChapter").textContent = chName;
     document.querySelectorAll("#ufTimeline .uf-seg").forEach(b => { const k = +b.dataset.k;
+      if (k === at) b.setAttribute("aria-current", "step");
+      else b.removeAttribute("aria-current");
       b.classList.toggle("uf-done", k < at || (k === at && end && !playing && !fresh)); b.classList.toggle("uf-cur", k === at && !(end && !playing && !fresh)); });
     $("ufPlay").textContent = playing ? "Pause" : (end && !fresh ? "Replay" : "Play");
     $("ufBack").disabled = at === 0; $("ufNext").disabled = end;
@@ -749,18 +896,33 @@ ${material.trim().slice(0, 12000)}`;
     // A sandboxed frame may refuse to change its address; the lesson still plays.
     if (url.href !== location.href) try { history.replaceState(history.state, "", url); } catch {}
   }
-  function tabs() {
+  function tabs(options) {
     const t = $("ufTabs");
-    const hadFocus = t.contains(document.activeElement);
-    t.textContent = "";
+    const symbols = ["</>", "∑", "◒", "¶", "✦", "☀"];
     scripts.forEach((s, i) => {
-      const b = el("button", "uf-tab"); b.type = "button"; b.setAttribute("aria-pressed", String(i === cur));
-      b.append(el("small", null, s.kind || "Yours"), el("span", null, s.title));
+      const symbolText = symbols[i] || "◇";
+      const kindText = s.kind || "Yours";
+      const titleText = s.title;
+      let b = t.children[i];
+      if (!b) {
+        b = el("button", "uf-tab");
+        b.type = "button";
+        const symbol = el("i", null, symbolText);
+        symbol.setAttribute("aria-hidden", "true");
+        b.append(symbol, el("small", null, kindText), el("span", null, titleText));
+        t.append(b);
+      } else {
+        if (b.children[0].textContent !== symbolText) b.children[0].textContent = symbolText;
+        if (b.children[1].textContent !== kindText) b.children[1].textContent = kindText;
+        if (b.children[2].textContent !== titleText) b.children[2].textContent = titleText;
+      }
+      b.setAttribute("aria-pressed", String(i === cur));
       b.onclick = () => load(i, true);
-      t.append(b);
     });
+    while (t.children.length > scripts.length) t.lastElementChild.remove();
+    if (options?.preserveScroll) return;
     const selected = t.children[cur];
-    if (hadFocus) selected.focus({preventScroll: true});
+    if (!selected) return;
     const tab = selected.getBoundingClientRect(), view = t.getBoundingClientRect();
     if (tab.left < view.left) t.scrollLeft -= view.left - tab.left;
     else if (tab.right > view.right) t.scrollLeft += tab.right - view.right;
@@ -772,6 +934,7 @@ ${material.trim().slice(0, 12000)}`;
     if (!openingLesson) $("ufLinkError").hidden = true;
     updateVoiceButton();
     const s = script();
+    player.toggleAttribute("data-cart", s === U.builtinLessons[0]);
     player.toggleAttribute("data-sunlight", s === U.sunlightLesson);
     $("ufContinue").hidden = true;
     prediction.open = false;
@@ -784,7 +947,13 @@ ${material.trim().slice(0, 12000)}`;
     tabs(); buildTimeline();
     if (editor) requestAnimationFrame(() => editor.refresh());
     if (autoplay) { fresh = true; await play(); }
-    else { await rebuild(0); if (editor) { editor.setEditable(!script().shared); editor.refresh(); } ui(); }
+    else {
+      if (!(await rebuild(0))) return;
+      if (editor) {
+        editor.setEditable(!script().shared);
+        editor.refresh();
+      }
+    }
   }
 
   voiceButton.onclick = () => {
@@ -828,9 +997,117 @@ ${material.trim().slice(0, 12000)}`;
     else if (e.key === "f" || e.key === "F") $("ufFull").click();
   });
 
-  /* ---------- scripts written by Claude ---------- */
-  function saveMine() { try { localStorage.setItem("unfold.v2.mine", JSON.stringify(scripts.filter(s => s.mine).slice(-6))); } catch (e) {} }
-  function loadMine() { try { (JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]") || []).forEach(r => { try { scripts.push(cleanScript(r)); } catch (e) {} }); } catch (e) {} }
+  /* ---------- scripts written by Claude (multi-tab locked persistence) ---------- */
+  const mineStore = createMineStore({
+    storage: () => { try { return window.localStorage; } catch { return null; } },
+    locks: () => { try { return navigator.locks; } catch { return null; } },
+  });
+  const unsavedMine = new WeakSet();
+  function showSaveNotice(reason) {
+    const notice = $("ufSaveNotice");
+    if (!notice) return;
+    if (!reason) {
+      notice.textContent = "";
+      notice.hidden = true;
+      return;
+    }
+    notice.textContent = reason === "no-lock"
+      ? "Kept for this session only (not saved): this browser cannot safely lock multi-tab storage."
+      : "Kept for this session only: browser storage could not be saved.";
+    notice.hidden = false;
+  }
+  function reconcileMineScripts(storedLessons, options = {}) {
+    const activeLesson = scripts[cur];
+    const builtinCount = U.builtinLessons.length;
+    const sharedUrlLessons = scripts.slice(builtinCount).filter(s => !s.mine);
+    const existingByFp = new Map();
+    for (const s of scripts.slice(builtinCount)) {
+      if (!s.mine) continue;
+      try { existingByFp.set(lessonFingerprint(s), s); } catch {}
+    }
+    const storedFps = new Set();
+    const persisted = [];
+    for (const item of storedLessons) {
+      let fp;
+      try { fp = lessonFingerprint(item); } catch { continue; }
+      storedFps.add(fp);
+      const reused = existingByFp.get(fp);
+      if (reused) {
+        unsavedMine.delete(reused);
+        persisted.push(reused);
+      } else {
+        persisted.push(item);
+      }
+    }
+    // Preserve session-only lessons that were not persisted (no-lock / storage error).
+    const sessionOnly = [];
+    const seenSession = new Set(storedFps);
+    for (const s of scripts.slice(builtinCount)) {
+      if (!s.mine || !unsavedMine.has(s)) continue;
+      try {
+        const fp = lessonFingerprint(s);
+        if (!seenSession.has(fp)) {
+          seenSession.add(fp);
+          sessionOnly.push(s);
+        }
+      } catch {}
+    }
+    if (options.ensureLesson && options.unsaved) {
+      unsavedMine.add(options.ensureLesson);
+      try {
+        const fp = lessonFingerprint(options.ensureLesson);
+        if (!seenSession.has(fp)) {
+          seenSession.add(fp);
+          sessionOnly.push(options.ensureLesson);
+        }
+      } catch {
+        sessionOnly.push(options.ensureLesson);
+      }
+    }
+    // Never interrupt an active custom lesson even if another tab evicted it past the 6-lesson limit.
+    const nextScripts = [...U.builtinLessons, ...sharedUrlLessons, ...persisted, ...sessionOnly];
+    if (activeLesson && activeLesson.mine && !nextScripts.includes(activeLesson)) {
+      nextScripts.push(activeLesson);
+    }
+    scripts = nextScripts;
+    if (activeLesson) {
+      const nextCur = scripts.indexOf(activeLesson);
+      if (nextCur >= 0) cur = nextCur;
+    }
+    if (options.renderTabs !== false) {
+      tabs({preserveScroll: true});
+      const n = beats().length, finished = idx >= n - 1 && !playing && !fresh;
+      const nextLesson = $("ufNextLesson");
+      if (finished && nextLesson) {
+        nextLesson.hidden = cur + 1 >= scripts.length;
+        if (!nextLesson.hidden) nextLesson.textContent = "Next lesson: " + scripts[cur + 1].title;
+      }
+    }
+  }
+  async function persistMineLesson(lesson) {
+    const result = await mineStore.save(lesson);
+    showSaveNotice(result.saved ? null : result.reason);
+    reconcileMineScripts(
+      result.lessons,
+      result.saved ? {} : {ensureLesson: result.lesson, unsaved: true}
+    );
+    let index = -1;
+    for (let i = scripts.length - 1; i >= U.builtinLessons.length; i--) {
+      if (!scripts[i].mine) continue;
+      try {
+        if (lessonFingerprint(scripts[i]) === result.fingerprint) { index = i; break; }
+      } catch {}
+    }
+    if (index < 0) index = scripts.indexOf(result.lesson);
+    return {...result, index};
+  }
+  function loadMine() {
+    reconcileMineScripts(mineStore.read(), {renderTabs: false});
+  }
+  window.addEventListener("storage", event => {
+    if (event.key !== null && event.key !== MINE_KEY) return;
+    reconcileMineScripts(mineStore.read());
+  });
 
   const loopback = /^(localhost|127(?:\.\d+){3})$/i.test(location.hostname);
   const desktopProbe = loopback && document.documentElement.dataset.unfoldSurface !== "static";
@@ -885,9 +1162,10 @@ ${material.trim().slice(0, 12000)}`;
       try {
         const out = await sample(prompt(text), {cache: false, modelTier: "complex"});
         const s = parseScript(out.text || "");
-        scripts.push(s); saveMine(); status.textContent = "";
+        const saved = await persistMineLesson(s);
+        status.textContent = "";
         player.scrollIntoView({block: "start", behavior: util.reduced ? "auto" : "smooth"});
-        load(scripts.length - 1, true);
+        await load(saved.index, true);
       } catch (e) {
         if (e && e.code === "not_granted") $("ufMake").hidden = true;
         else status.textContent = e && e.code === "rate_limited" ? "Claude is busy right now. Wait a minute, then try again." : "That script did not come back in a usable shape. Try again, or shorten what you pasted.";
@@ -978,9 +1256,8 @@ ${material.trim().slice(0, 12000)}`;
         stripRunActions(lesson);
         lesson.shared = true;
       }
-      scripts.push(lesson);
-      saveMine();
-      await load(scripts.length - 1, false);
+      const saved = await persistMineLesson(lesson);
+      await load(saved.index, false);
     });
     openingLesson = false;
     if (startedFromHome) showContinue();

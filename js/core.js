@@ -44,8 +44,34 @@
       esc,
       /* el("div", "cls", "text") -> element; text is set with textContent */
       el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; },
-      /* Escapes, then turns **bold** and `code` into <strong>/<code>. Safe to assign to innerHTML. */
+      /* Escapes, then turns **bold** and `code` into <strong>/<code>. Kept for unit-test parity; DOM code uses renderInline(). */
       inline(s) { return esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>"); },
+      /* Renders **bold** and `code` into DOM nodes without innerHTML. */
+      renderInline(node, s) {
+        const text = String(s == null ? "" : s);
+        const appendCode = (parent, chunk) => {
+          let pos = 0;
+          for (const m of chunk.matchAll(/`([^`]+)`/g)) {
+            if (m.index > pos) parent.appendChild(document.createTextNode(chunk.slice(pos, m.index)));
+            const code = document.createElement("code");
+            code.textContent = m[1];
+            parent.appendChild(code);
+            pos = m.index + m[0].length;
+          }
+          if (pos < chunk.length) parent.appendChild(document.createTextNode(chunk.slice(pos)));
+        };
+        node.textContent = "";
+        let pos = 0;
+        for (const m of text.matchAll(/\*\*([^*]+)\*\*/g)) {
+          if (m.index > pos) appendCode(node, text.slice(pos, m.index));
+          const strong = document.createElement("strong");
+          appendCode(strong, m[1]);
+          node.appendChild(strong);
+          pos = m.index + m[0].length;
+        }
+        if (pos < text.length) appendCode(node, text.slice(pos));
+        return node;
+      },
       /* Sanitising helpers for untrusted (AI-written) blocks. */
       str: safeStr,
       arr(v, max, n) { return (Array.isArray(v) ? v : []).slice(0, max || 12).map(x => safeStr(x, n)); },
