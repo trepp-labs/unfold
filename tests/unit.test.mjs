@@ -779,3 +779,65 @@ test("Round 2 Portable Export: standaloneHtml() builds safe offline HTML with es
   assert.ok(!html.includes('"run":'), "Standalone HTML export must strip run actions");
   assert.ok(html.includes("Content-Security-Policy"), "Standalone HTML must include a restrictive CSP meta tag");
 });
+
+test("Local Kokoro Studio Blend voice: uses 127.0.0.1:18793/tts first, falls back cleanly when unreachable, respects stop()", async () => {
+  const U = createUnfoldVm();
+  assert.equal(typeof U.generation.createLocalKokoroVoice, "function");
+
+  // 1) Healthy Kokoro server: sends voice=studio_blend, drives onWord, does NOT invoke fallback
+  const calls = [];
+  let fallbackCalled = 0;
+  const words = [];
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, method: init?.method || "GET", body: init?.body });
+    if (url.endsWith("/health")) return { ok: true };
+    return { ok: true, blob: async () => ({ size: 128 }) };
+  };
+  const kokoro = U.generation.createLocalKokoroVoice({
+    fetchImpl: fakeFetch,
+    playBlob: async (_blob, { onProgress }) => {
+      onProgress?.(0);
+      onProgress?.(0.55);
+      onProgress?.(0.95);
+      return true;
+    },
+    fallback: { speak: async () => { fallbackCalled++; return true; }, stop() {} },
+  });
+  const ok = await kokoro.speak("One two three four", { rate: 1.25, onWord: idx => words.push(idx) });
+  assert.equal(ok, true);
+  assert.equal(fallbackCalled, 0, "Should not invoke browser fallback when Kokoro succeeds");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, "http://127.0.0.1:18793/health");
+  assert.equal(calls[1].url, "http://127.0.0.1:18793/tts");
+  assert.deepEqual(JSON.parse(calls[1].body), { text: "One two three four", voice: "studio_blend" });
+  assert.deepEqual(words, [0, 2, 3]);
+
+  // 2) Unreachable Kokoro server: falls back to browser voice and caches cooldown
+  let probeCount = 0;
+  let fallbackCount = 0;
+  const downVoice = U.generation.createLocalKokoroVoice({
+    fetchImpl: async () => { probeCount++; throw new Error("ECONNREFUSED"); },
+    playBlob: async () => true,
+    fallback: { speak: async () => { fallbackCount++; return true; }, stop() {} },
+    retryCooldownMs: 60000,
+  });
+  assert.equal(await downVoice.speak("Hello", { rate: 1 }), true);
+  assert.equal(await downVoice.speak("Again", { rate: 1 }), true);
+  assert.equal(probeCount, 1, "Should cache negative health check during cooldown");
+  assert.equal(fallbackCount, 2, "Should fall back cleanly on both calls");
+
+  // 3) Mid-flight stop(): aborts cleanly and does NOT invoke fallback
+  let abortFallback = 0;
+  const slowVoice = U.generation.createLocalKokoroVoice({
+    fetchImpl: (url, init) => new Promise((resolve, reject) => {
+      if (url.endsWith("/health")) { resolve({ ok: true }); return; }
+      init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    }),
+    playBlob: async () => true,
+    fallback: { speak: async () => { abortFallback++; return true; }, stop() {} },
+  });
+  const p = slowVoice.speak("Cancel me", { rate: 1 });
+  setTimeout(() => slowVoice.stop(), 10);
+  assert.equal(await p, false);
+  assert.equal(abortFallback, 0, "stop() must not trigger browser voice fallback");
+});
