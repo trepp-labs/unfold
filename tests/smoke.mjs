@@ -686,8 +686,10 @@ async function run() {
     assert.equal(nulUrlResp.status, 400, `Expected 400 for NUL byte URI path, got ${nulUrlResp.status}`);
     console.log("PASS [8/12] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
 
-    // 9. Share link round trip for an imported lesson. Bugs: the link dropped the current step (built-in
-    // lessons keep it), and a short link left in the address was shared in place of the lesson on screen.
+    // 9. Share link round trip for an imported lesson, at every one of its steps. Bugs: the link dropped the current
+    // step (built-in lessons keep it), and a short link left in the address was shared in place of the lesson on screen.
+    // Rule (share/export round-trip fidelity, from the task): opening a lesson's share link shows the same lesson,
+    // with the same notes, at the step the sharer was on.
     const roundTripLesson = {
       kind: "Idea",
       title: "Imported Hash Table Lesson",
@@ -698,45 +700,8 @@ async function run() {
         { say: "Lookups stay fast on average.", do: [{ show: { type: "big", value: "O(1)", label: "average lookup" } }] }
       ]
     };
-    const importAndShare = `(async () => {
-      let copied = "";
-      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { copied = t; } } });
-      document.getElementById("ufNewQuestion").click();
-      document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(roundTripLesson))};
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 200));
-      await window.Unfold.engine.step(2, false);
-      document.getElementById("ufShare").click();
-      await new Promise(r => setTimeout(r, 200));
-      document.getElementById("ufCopyLink").click();
-      await new Promise(r => setTimeout(r, 50));
-      document.getElementById("ufShareDialog").close();
-      return { copied, count: document.getElementById("ufCount").textContent };
-    })()`;
-    await cdp.navigate(`${baseUrl}/#unfold-s1=not-a-short-link`);
-    const staleShort = await cdp.evaluate(importAndShare);
-    assert.equal(staleShort.count, "3 / 4", `Expected the imported lesson at step 3 before sharing, got ${staleShort.count}`);
-    assert.ok(staleShort.copied.startsWith("https://trepp-labs.github.io/unfold/"), `Unexpected share link host: ${staleShort.copied}`);
-    assert.ok(staleShort.copied.includes("#unfold-v1="), `Share link must carry the lesson on screen, not the short link in the address: ${staleShort.copied}`);
-    assert.equal(new URL(staleShort.copied).searchParams.get("step"), "3", `Share link must keep the current step: ${staleShort.copied}`);
-
-    const sharedUrl = new URL(staleShort.copied);
-    await cdp.navigate(`${baseUrl}/${sharedUrl.search}${sharedUrl.hash}`);
-    const reopened = await cdp.evaluate(`(async () => {
-      await new Promise(r => setTimeout(r, 200));
-      return {
-        title: document.getElementById("ufTitle").textContent,
-        count: document.getElementById("ufCount").textContent,
-        errorHidden: document.getElementById("ufLinkError").hidden
-      };
-    })()`);
-    assert.equal(reopened.title, "Imported Hash Table Lesson", `Shared link opened the wrong lesson: ${reopened.title}`);
-    assert.equal(reopened.count, "3 / 4", `Shared link must open at the shared step, got ${reopened.count}`);
-    assert.equal(reopened.errorHidden, true, "Shared link must open without a link error");
-    console.log(`PASS [9/12] Imported lesson share link keeps its step and ignores a stale short link (${reopened.count})`);
-
-    // 10. Markdown download and print notes keep the player's **bold** and `code`. Bug: both showed the raw markers.
-    const exportFormatting = await cdp.evaluate(`(async () => {
+    // The Markdown file the share dialog's Download notes button saves, read in the page.
+    const downloadedNotes = `async () => {
       const blobs = [];
       const createObjectURL = URL.createObjectURL;
       const anchorClick = HTMLAnchorElement.prototype.click;
@@ -750,16 +715,62 @@ async function run() {
         HTMLAnchorElement.prototype.click = anchorClick;
         document.getElementById("ufShareDialog").close();
       }
-      const md = await blobs[0].text();
+      return blobs[0].text();
+    }`;
+    const steps = roundTripLesson.beats.length;
+    let reopened;
+    for (let at = 1; at <= steps; at++) {
+      await cdp.navigate(`${baseUrl}/#unfold-s1=not-a-short-link`);
+      const shared = await cdp.evaluate(`(async () => {
+        let copied = "";
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { copied = t; } } });
+        document.getElementById("ufNewQuestion").click();
+        document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(roundTripLesson))};
+        document.getElementById("ufImportPlay").click();
+        await new Promise(r => setTimeout(r, 200));
+        await window.Unfold.engine.step(${at - 1}, false);
+        document.getElementById("ufShare").click();
+        await new Promise(r => setTimeout(r, 200));
+        document.getElementById("ufCopyLink").click();
+        await new Promise(r => setTimeout(r, 50));
+        document.getElementById("ufShareDialog").close();
+        return { copied, count: document.getElementById("ufCount").textContent, notes: await (${downloadedNotes})() };
+      })()`);
+      assert.equal(shared.count, `${at} / ${steps}`, `Expected the imported lesson at step ${at} before sharing, got ${shared.count}`);
+      assert.ok(shared.copied.startsWith("https://trepp-labs.github.io/unfold/"), `Unexpected share link host: ${shared.copied}`);
+      assert.ok(shared.copied.includes("#unfold-v1="), `Share link must carry the lesson on screen, not the short link in the address: ${shared.copied}`);
+      // Step 1 is where a lesson opens anyway, so its link carries no step, as demoLink() does.
+      assert.equal(new URL(shared.copied).searchParams.get("step"), at === 1 ? null : String(at), `Share link must keep the current step: ${shared.copied}`);
+
+      const sharedUrl = new URL(shared.copied);
+      await cdp.navigate(`${baseUrl}/${sharedUrl.search}${sharedUrl.hash}`);
+      reopened = await cdp.evaluate(`(async () => {
+        await new Promise(r => setTimeout(r, 200));
+        return {
+          title: document.getElementById("ufTitle").textContent,
+          count: document.getElementById("ufCount").textContent,
+          errorHidden: document.getElementById("ufLinkError").hidden,
+          notes: await (${downloadedNotes})()
+        };
+      })()`);
+      assert.equal(reopened.title, roundTripLesson.title, `Shared link opened the wrong lesson: ${reopened.title}`);
+      assert.equal(reopened.count, `${at} / ${steps}`, `Shared link must open at the shared step, got ${reopened.count}`);
+      assert.equal(reopened.errorHidden, true, "Shared link must open without a link error");
+      assert.equal(reopened.notes, shared.notes, "Shared link must open the same lesson content");
+    }
+    console.log(`PASS [9/12] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
+
+    // 10. Markdown download and print notes keep the player's **bold** and `code`. Bug: both showed the raw markers.
+    // The page is the shared link reopened at the last step above.
+    const exportFormatting = await cdp.evaluate(`(async () => {
       window.dispatchEvent(new Event("beforeprint"));
       const printArea = document.getElementById("ufPrintLesson");
       return {
-        md,
         printBold: [...printArea.querySelectorAll("strong")].map(node => node.textContent),
         printText: printArea.textContent
       };
     })()`);
-    assert.ok(exportFormatting.md.split("\n").includes("That overlap is called a **collision**."), `Markdown download must keep bold text:\n${exportFormatting.md}`);
+    assert.ok(reopened.notes.split("\n").includes("That overlap is called a **collision**."), `Markdown download must keep bold text:\n${reopened.notes}`);
     assert.deepEqual(exportFormatting.printBold, ["collision"], "Print notes must show bold text in bold");
     assert.ok(!exportFormatting.printText.includes("**"), `Print notes must not show raw ** markers: ${exportFormatting.printText}`);
     console.log("PASS [10/12] Markdown download and print notes keep bold and code formatting");

@@ -273,3 +273,94 @@ test("Markdown notes keep the player's **bold** and `code` formatting instead of
   assert.ok(lines.includes("**Try it:** pause, delete `, 0` and press **Run**."), lines.join("\n"));
   assert.ok(lines.includes("Remember: Always move the counter **inside** the loop."), lines.join("\n"));
 });
+
+// What the player shows for a line of lesson text: U.util.inline's HTML read back as characters with bold/code flags.
+function playerRuns(html) {
+  const entities = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'" };
+  const chars = [];
+  let bold = false, code = false;
+  for (const token of html.match(/<\/?(?:strong|code)>|&(?:amp|lt|gt|quot|#39);|[^]/g) || []) {
+    if (token === "<strong>" || token === "</strong>") bold = token === "<strong>";
+    else if (token === "<code>" || token === "</code>") code = token === "<code>";
+    else chars.push({ ch: entities[token] || token, bold, code });
+  }
+  return runs(chars);
+}
+
+// What a Markdown reader shows for one exported paragraph, by CommonMark's rules for backslash escapes, code spans
+// and ** strong emphasis. Any other unescaped character Markdown can read as markup fails the read.
+function markdownRuns(md) {
+  const chars = [];
+  let bold = false;
+  for (let i = 0; i < md.length;) {
+    const c = md[i];
+    if (c === "\\" && /[!-/:-@[-`{-~]/.test(md[i + 1] || "")) {
+      chars.push({ ch: md[i + 1], bold, code: false });
+      i += 2;
+    } else if (c === "`") {
+      const fence = /^`+/.exec(md.slice(i))[0];
+      const close = new RegExp(`(?<!\`)${fence}(?!\`)`, "g");
+      close.lastIndex = i + fence.length;
+      const end = close.exec(md);
+      if (!end) throw new Error(`unclosed code span at ${i}`);
+      let content = md.slice(i + fence.length, end.index);
+      if (/^ .*[^ ].* $/.test(content)) content = content.slice(1, -1);
+      for (const ch of content) chars.push({ ch, bold, code: true });
+      i = end.index + fence.length;
+    } else if (md.startsWith("**", i)) {
+      bold = !bold;
+      i += 2;
+    } else if (/[*_[\]<>!|~#+-]/.test(c) || (c === "&" && /^&(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);/i.test(md.slice(i)))) {
+      throw new Error(`unescaped ${JSON.stringify(c)} at ${i} could be read as Markdown`);
+    } else {
+      chars.push({ ch: c, bold, code: false });
+      i += 1;
+    }
+  }
+  if (bold) throw new Error("unclosed ** in Markdown");
+  return runs(chars);
+}
+
+function runs(chars) {
+  const out = [];
+  for (const { ch, bold, code } of chars) {
+    const last = out[out.length - 1];
+    if (last && last.bold === bold && last.code === code) last.text += ch;
+    else out.push({ text: ch, bold, code });
+  }
+  return out;
+}
+
+test("Markdown notes read back as the same text, bold and code the player shows, for 2000 generated lesson lines", () => {
+  // Rule (share/export round-trip fidelity, from the task): for any text line a lesson writer types - words,
+  // punctuation, characters Markdown treats as markup, **bold** and `code` - a Markdown reader of the downloaded
+  // notes shows the same characters with the same bold and code as the player does.
+  // Fixed seed, so every run tries the same cases.
+  const U = createUnfoldVm();
+  let seed = 20261214;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  const pick = list => list[Math.floor(random() * list.length)];
+  // Shapes taken from the built-in lessons and the lesson-writing prompt.
+  const words = ["the", "cart", "total", "crashes", "Try", "it", "index", "three", "price", "Run", "sum", "loop", "oil", "vinegar", "narrator", "core"];
+  const plain = [...words, ".", ",", ":", "?", "(see above)", "a*b", "x_1", "#3", "[0]", "<div>", "a | b", "-1", "+2", "!", "~", "{}", "\\n", "&amp;", "&", "5 > 3", "50%", "it's", "\"quoted\"", "*", "_", "C++", "x^2", "1/2"];
+  const codes = ["items[3]", "undefined", "items[3].price", ", 0", "i < items.length", "a*b", "x_1", "#include", "<div>", "a | b", "-1", "\\n", "&amp;", "{}", "i++", "price: 5", "x^2"];
+  const code = () => "`" + pick(codes) + "`";
+  const bold = () => {
+    const inner = Array.from({ length: 1 + Math.floor(random() * 3) }, () => random() < 0.2 ? code() : pick(words));
+    return "**" + inner.join(" ") + "**" + (random() < 0.3 ? pick([".", ",", ":"]) : "");
+  };
+  const line = () => Array.from({ length: 1 + Math.floor(random() * 10) }, () => {
+    const roll = random();
+    return roll < 0.2 ? bold() : roll < 0.4 ? code() : pick(plain);
+  }).join(" ");
+
+  for (let n = 0; n < 2000; n++) {
+    const text = line();
+    const lesson = { title: "T", beats: [{ say: "s", do: [{ show: { type: "text", text } }] }] };
+    const paragraphs = U.share.markdown(U.share.notes(lesson)).trimEnd().split("\n\n");
+    const exported = paragraphs[paragraphs.length - 1];
+    let read;
+    try { read = markdownRuns(exported); } catch (error) { assert.fail(`case ${n}: ${error.message}\ntext: ${text}\nmarkdown: ${exported}`); }
+    assert.deepEqual(read, playerRuns(U.util.inline(text)), `case ${n}\ntext: ${text}\nmarkdown: ${exported}`);
+  }
+});
