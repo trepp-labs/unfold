@@ -71,10 +71,11 @@
   function looksLikeJson(raw) {
     const trimmed = raw.trim();
     if (!trimmed) return false;
-    if (/^```(?:json|jsonc)?\s*\n[\s\S]*```$/i.test(trimmed)) return true;
     if (/^\s*[{[]/.test(trimmed)) return true;
-    if (/```(?:json|jsonc)\b/i.test(trimmed)) return true;
-    if (/"beats"\s*:/.test(trimmed) && trimmed.includes("{")) return true;
+    // A single standalone fenced JSON block (nothing outside the fence)
+    if (/^```(?:json|jsonc)?\s*\n[\s\S]*```$/i.test(trimmed) && (trimmed.match(/^```/gm) || []).length === 2) return true;
+    // Prose wrapping a lesson JSON object (must look like an Unfold lesson, not a Markdown doc with JSON examples)
+    if (/"beats"\s*:/.test(trimmed) && trimmed.includes("{") && !/^#{1,3}\s+/m.test(trimmed)) return true;
     return false;
   }
 

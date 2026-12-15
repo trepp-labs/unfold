@@ -676,6 +676,28 @@ test("Round 2 Studio: markdownToLesson() turns raw Markdown notes & code fences 
   assert.equal(tricky.ok, true, `Expected tricky Markdown fences to parse without hanging: ${JSON.stringify(tricky.issues)}`);
   assert.equal(tricky.mode, "markdown");
   assert.ok(tricky.lesson.beats.length >= 4, `Expected >=4 beats from tricky fences, got ${tricky.lesson.beats.length}`);
+
+  // Regression (Codex P2): Markdown notes containing a fenced JSON example must stay Markdown, not fail as lesson JSON
+  const mdWithJsonExample = [
+    "# Configuring Debug Mode",
+    "Enable verbose logging in your local config file.",
+    "",
+    "## Example config",
+    "```json",
+    "{",
+    '  "debug": true,',
+    '  "port": 8080',
+    "}",
+    "```",
+    "",
+    "## Takeaway",
+    "Takeaway: Keep debug disabled in production.",
+  ].join("\n");
+  const jsonExampleRes = U.studio.inspectInput(mdWithJsonExample);
+  assert.equal(jsonExampleRes.ok, true, `Markdown with fenced JSON example should convert cleanly: ${JSON.stringify(jsonExampleRes.issues)}`);
+  assert.equal(jsonExampleRes.mode, "markdown");
+  assert.equal(jsonExampleRes.lesson.title, "Configuring Debug Mode");
+  assert.ok(jsonExampleRes.lesson.beats.some(b => b.do.some(a => a.show?.type === "snippet")), "Fenced JSON example should become a snippet block");
 });
 
 test("Round 2 Voice word-sync: computeWordOffsets + createBrowserVoice onboundary drives word highlights safely", async () => {

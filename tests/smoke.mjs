@@ -1209,7 +1209,11 @@ async function run() {
         title: "Portable </script><img src=x onerror=window.__xss=1> Demo",
         beats: [
           { chapter: "One", say: "First portable beat.", do: [{ show: { type: "title", text: "Portable Lesson", sub: "Works **offline** with \`zero\` deps" } }] },
-          { chapter: "Two", say: "Second beat deep-link target.", do: [{ show: { type: "list", items: ["Offline HTML", "Word-synced voice"], ordered: true, hot: 1 } }] },
+          { chapter: "Two", say: "Second beat deep-link target.", do: [
+            { show: { type: "list", items: ["Offline HTML", "Word-synced voice"], ordered: true, hot: 1 } },
+            { show: { type: "snippet", lines: ["lineOne()", "lineTwo()"] } },
+            { show: { type: "math", lines: ["a = 1", { tex: "b = 2", note: "next" }] } }
+          ] },
           { say: "Final takeaway beat.", do: [{ show: { type: "callout", text: "Safe </script> export.", tone: "good" } }] }
         ]
       };
@@ -1258,16 +1262,18 @@ async function run() {
       const renderedExport = await exportTab.evaluate(`(async () => {
         const title = document.querySelector("h1")?.textContent || "";
         const countBefore = document.getElementById("ufCount")?.textContent || "";
+        const preTexts = [...document.querySelectorAll("#ufBoard pre.code-pre")].map(el => el.textContent);
         const xssTriggered = !!window.__xss;
         document.getElementById("ufNext")?.click();
         await new Promise(r => setTimeout(r, 100));
         const countAfter = document.getElementById("ufCount")?.textContent || "";
         const overflowDesktop = document.documentElement.scrollWidth > window.innerWidth;
-        return { title, countBefore, countAfter, xssTriggered, overflowDesktop };
+        return { title, countBefore, countAfter, preTexts, xssTriggered, overflowDesktop };
       })()`);
       assert.equal(renderedExport.xssTriggered, false, "XSS payload executed in standalone HTML export!");
       assert.equal(renderedExport.title, "Portable </script><img src=x onerror=window.__xss=1> Demo");
       assert.equal(renderedExport.countBefore, "2 / 3", `Standalone HTML did not honor ?step=2 deep link, got ${renderedExport.countBefore}`);
+      assert.deepEqual(renderedExport.preTexts, ["lineOne()\nlineTwo()", "a = 1\nb = 2 — next"], `Standalone snippet/math must join lines with real LF newlines: ${JSON.stringify(renderedExport.preTexts)}`);
       assert.equal(renderedExport.countAfter, "3 / 3", `Standalone HTML Next button failed, got ${renderedExport.countAfter}`);
       assert.equal(renderedExport.overflowDesktop, false, "Standalone HTML has desktop horizontal overflow");
 
