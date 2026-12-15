@@ -656,6 +656,26 @@ test("Round 2 Studio: markdownToLesson() turns raw Markdown notes & code fences 
   assert.ok(allBlocks.includes("quote"), "Blockquote should become a quote block");
   assert.ok(allBlocks.includes("callout"), "Takeaway should become a callout block");
   assert.equal(inspected.lesson.beats.some(b => b.do.some(a => a.run != null)), false, "Must never emit run actions");
+
+  // Regression (Codex P1): unsupported/spaced/inline code fence lines must never cause an infinite loop
+  const trickyMd = [
+    "# Tricky Fences",
+    "Inline ```code``` on a line by itself should be handled safely.",
+    "```code```",
+    "## C Sharp Example",
+    "```c#",
+    "Console.WriteLine(\"hi\");",
+    "```",
+    "## Spaced JS Fence",
+    "``` js ",
+    "const x = 1;",
+    "```",
+    "Takeaway: Parser always guarantees forward progress.",
+  ].join("\n");
+  const tricky = U.studio.inspectInput(trickyMd);
+  assert.equal(tricky.ok, true, `Expected tricky Markdown fences to parse without hanging: ${JSON.stringify(tricky.issues)}`);
+  assert.equal(tricky.mode, "markdown");
+  assert.ok(tricky.lesson.beats.length >= 4, `Expected >=4 beats from tricky fences, got ${tricky.lesson.beats.length}`);
 });
 
 test("Round 2 Voice word-sync: computeWordOffsets + createBrowserVoice onboundary drives word highlights safely", async () => {

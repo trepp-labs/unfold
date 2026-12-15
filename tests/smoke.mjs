@@ -1270,6 +1270,38 @@ async function run() {
       assert.equal(renderedExport.countBefore, "2 / 3", `Standalone HTML did not honor ?step=2 deep link, got ${renderedExport.countBefore}`);
       assert.equal(renderedExport.countAfter, "3 / 3", `Standalone HTML Next button failed, got ${renderedExport.countAfter}`);
       assert.equal(renderedExport.overflowDesktop, false, "Standalone HTML has desktop horizontal overflow");
+
+      // Regression (Codex P2): toggling Voice off mid-beat in standalone HTML continues playback cleanly instead of stalling on Pause
+      const voiceToggleCheck = await exportTab.evaluate(`(async () => {
+        let activeUtt = null;
+        window.speechSynthesis.speak = u => { activeUtt = u; };
+        window.speechSynthesis.cancel = () => {
+          const u = activeUtt;
+          activeUtt = null;
+          if (u && typeof u.onerror === "function") setTimeout(() => u.onerror({ error: "canceled" }), 10);
+        };
+        // Go to beat 2 (step 2 of 3), speed up to 1.5x, turn Voice on, press Play, then turn Voice off mid-beat
+        document.getElementById("ufBack").click(); // step 2 / 3
+        document.getElementById("ufSpeed").click(); // 1.25x
+        document.getElementById("ufSpeed").click(); // 1.5x
+        const voiceBtn = document.getElementById("ufVoice");
+        if (voiceBtn.getAttribute("aria-pressed") !== "true") voiceBtn.click();
+        document.getElementById("ufPlay").click();
+        await new Promise(r => setTimeout(r, 80));
+        voiceBtn.click(); // Turn Voice off mid-beat -> triggers cancel() + onerror
+        // Wait for step 2 -> step 3 advancement and completion
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          if (document.getElementById("ufCount").textContent === "3 / 3" && document.getElementById("ufPlay").textContent === "Replay") break;
+          await new Promise(r => setTimeout(r, 80));
+        }
+        return {
+          finalCount: document.getElementById("ufCount").textContent,
+          finalPlayLabel: document.getElementById("ufPlay").textContent,
+        };
+      })()`);
+      assert.equal(voiceToggleCheck.finalCount, "3 / 3", `Standalone HTML stalled after turning Voice off mid-beat: ${JSON.stringify(voiceToggleCheck)}`);
+      assert.equal(voiceToggleCheck.finalPlayLabel, "Replay", `Standalone HTML Play button stuck instead of settling to Replay: ${JSON.stringify(voiceToggleCheck)}`);
       assert.equal(exportErrors.length, 0, `Standalone HTML errors: ${exportErrors.join("; ")}`);
     } finally {
       await exportTab.closeTab();

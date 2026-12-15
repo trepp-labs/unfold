@@ -18,6 +18,8 @@
     xml: "htmlmixed",
     css: "css",
     c: "clike",
+    "c#": "clike",
+    csharp: "clike",
     cpp: "clike",
     "c++": "clike",
     java: "clike",
@@ -243,14 +245,15 @@
 
     let i = 0;
     while (i < lines.length) {
+      const startIdx = i;
       const line = lines[i];
       const trimmed = line.trim();
       if (!trimmed || /^---+$|^\*\*\*+$/.test(trimmed)) { i++; continue; }
 
-      // Fenced code block
-      const fence = /^```([a-zA-Z0-9_+-]*)\s*$/.exec(trimmed);
+      // Fenced code block (matches ```lang, ```c#, ``` js, ```ts meta; rejects inline ```code```)
+      const fence = /^```([^\n`]*)$/.exec(trimmed);
       if (fence) {
-        const langRaw = fence[1].toLowerCase();
+        const langRaw = fence[1].trim().split(/\s+/)[0].toLowerCase();
         const codeLines = [];
         i++;
         while (i < lines.length && !/^```\s*$/.test(lines[i].trim())) {
@@ -322,14 +325,14 @@
         continue;
       }
 
-      // Paragraph (accumulate consecutive plain lines)
+      // Paragraph (accumulate consecutive plain lines; always consume at least the current line)
       const paraLines = [];
-      while (
-        i < lines.length &&
-        lines[i].trim() &&
-        !/^(?:#{1,3}\s|```|>\s?|[-*+]\s|\d+[.)]\s|---+$|\*\*\*+$)/.test(lines[i].trim())
-      ) {
-        paraLines.push(lines[i].trim());
+      const isBlockStart = s => /^(?:#{1,3}\s|```[^\n`]*$|>\s?|[-*+]\s|\d+[.)]\s|---+$|\*\*\*+$)/.test(s);
+      while (i < lines.length) {
+        const nextTrimmed = lines[i].trim();
+        if (!nextTrimmed) break;
+        if (paraLines.length > 0 && isBlockStart(nextTrimmed)) break;
+        paraLines.push(nextTrimmed);
         i++;
       }
       const para = paraLines.join(" ").trim();
@@ -338,6 +341,7 @@
         if (takeaway) ensureSection().items.push({ kind: "callout", text: takeaway.text, tone: takeaway.tone });
         else ensureSection().items.push({ kind: "paragraph", text: para });
       }
+      if (i === startIdx) i++;
     }
 
     const beats = [];
