@@ -18,7 +18,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
   const studio = window.Unfold.studio;
   const el = window.Unfold.util.el;
   const theme = byId("ufTheme");
-  const loopback = /^(localhost|127(?:\.\d+){3})$/i.test(location.hostname);
+  const loopback = /^(localhost|127(?:\.\d+){3}|\[::1\]|::1)$/i.test(location.hostname);
   // Desktop Unfold takes up to 14,000 characters of prompt; the rest of it is the lesson format.
   const prompt = window.Unfold.generation.prompt;
   field.maxLength = 14000 - prompt("").length;

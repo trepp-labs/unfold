@@ -856,3 +856,79 @@ test("Local Kokoro Studio Blend voice: uses 127.0.0.1:18793/tts first, falls bac
   assert.equal(await stalledVoice.speak("Stalled body", { rate: 1 }), true);
   assert.equal(timeoutFallback, 1, "Synthesis timeout must fall back to browser voice instead of hanging");
 });
+
+test("Cascade Wave 1/2 regressions: snippet LANGS prototype guard, markdownToLesson chapters & long intro expansion, big.update hidden-tab value", () => {
+  const U = createUnfoldVm();
+
+  // UNF-BLK-2: Prototype keys like "constructor" or "toString" must never resolve in snippet LANGS
+  const badLang = U.blocks.sanitize({ type: "snippet", lines: ["const a = 1;"], lang: "constructor" });
+  assert.equal(badLang.lang, undefined, "Prototype key 'constructor' must not resolve to a function");
+  const goodLang = U.blocks.sanitize({ type: "snippet", lines: ["const a = 1;"], lang: "js" });
+  assert.equal(goodLang.lang, "javascript");
+
+  // UNF-UI-1: Markdown with # title followed directly by ## heading must not duplicate sections[0].chapter on beats 0 and 1
+  const mdHeadingFirst = [
+    "# Main Title",
+    "## First Chapter",
+    "First point explains the setup clearly.",
+    "",
+    "## Second Chapter",
+    "Second point explains the mechanism cleanly.",
+    "",
+    "## Third Chapter",
+    "Third point wraps up the lesson.",
+  ].join("\n");
+  const lessonHeadingFirst = U.studio.markdownToLesson(mdHeadingFirst);
+  assert.equal(lessonHeadingFirst.beats[0].chapter, "First Chapter");
+  assert.equal(lessonHeadingFirst.beats[1].chapter, undefined, "Beat 1 must not duplicate First Chapter from beat 0");
+  assert.equal(lessonHeadingFirst.beats[2].chapter, "Second Chapter");
+
+  // UNF-UI-3: Single long paragraph (>140 chars before sentence 2) must expand without truncating at 140 chars
+  const longPara = [
+    "# Long Single Paragraph",
+    "This opening sentence is intentionally much longer than one hundred and forty characters so that slicing the subtitle early would cut it off before the period. Second sentence delivers the core mechanism cleanly. Third sentence finishes the full takeaway cleanly.",
+  ].join("\n\n");
+  const lessonLongPara = U.studio.markdownToLesson(longPara);
+  assert.equal(lessonLongPara.beats.length, 3, "Long single-paragraph Markdown should expand to 3 beats");
+  assert.ok(
+    lessonLongPara.beats[1].do[0].show.text.includes("Second sentence delivers the core mechanism cleanly."),
+    `Expected full second sentence, got: ${lessonLongPara.beats[1].do[0].show.text}`
+  );
+
+  // UNF-BLK-1: big.update sets final textContent synchronously before rAF runs (hidden-tab safety)
+  let rafCalled = 0;
+  const fakeVal = {
+    textContent: "10%",
+    className: "uf-big-value",
+    isConnected: true,
+    classList: { add(c) { this.parent.className += " " + c; }, parent: null },
+  };
+  fakeVal.classList.parent = fakeVal;
+  const fakeNode = { querySelector: sel => (sel === ".uf-big-value" ? fakeVal : null) };
+  const vmWithRaf = (() => {
+    const windowObj = {
+      matchMedia: () => ({ matches: false }),
+      location: { protocol: "https:", hostname: "trepp-labs.github.io", origin: "https://trepp-labs.github.io", pathname: "/unfold/", search: "", hash: "" },
+    };
+    const ctx = vm.createContext({
+      window: windowObj,
+      matchMedia: windowObj.matchMedia,
+      location: windowObj.location,
+      requestAnimationFrame: () => { rafCalled++; return 1; },
+    });
+    for (const rel of ["js/core.js", "js/blocks-text.js"]) {
+      vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx, { filename: rel });
+    }
+    return windowObj.Unfold;
+  })();
+  const updated = vmWithRaf.blocks.update(
+    fakeNode,
+    { type: "big", value: "10%", label: "growth" },
+    { type: "big", value: "85%", label: "growth" },
+    { animate: true, speed: 1 }
+  );
+  assert.equal(updated, fakeNode);
+  assert.equal(rafCalled, 1, "Expected countTo to schedule rAF");
+  assert.equal(fakeVal.textContent, "85%", "Must set final value immediately before first rAF frame for hidden tabs");
+});
+

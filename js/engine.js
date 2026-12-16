@@ -706,9 +706,9 @@ ${material.trim().slice(0, 12000)}`;
           method: "POST", headers: {"Content-Type": "application/json"},
           body: JSON.stringify({question: q, context}),
         });
-        const out = await response.json();
-        if (!response.ok) throw new Error(out.error);
-        text = out.text;
+        const out = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(out?.error || `Request failed (${response.status}).`);
+        text = out?.text;
       }
       replies.set(key, {question: q, text: text || "No answer came back. Try again.", answered: !!text});
       if (text) try { localStorage.setItem(key + ".answer", JSON.stringify({question: q, text: text.slice(0, 5000)})); } catch {}
@@ -1403,7 +1403,7 @@ ${material.trim().slice(0, 12000)}`;
     reconcileMineScripts(mineStore.read());
   });
 
-  const loopback = /^(localhost|127(?:\.\d+){3})$/i.test(location.hostname);
+  const loopback = /^(localhost|127(?:\.\d+){3}|\[::1\]|::1)$/i.test(location.hostname);
   const desktopProbe = loopback && document.documentElement.dataset.unfoldSurface !== "static";
   let desktopBuildState = desktopProbe ? "checking" : "hosted";
   async function wireDesktop() {
@@ -1412,9 +1412,9 @@ ${material.trim().slice(0, 12000)}`;
     const timeout = setTimeout(() => controller.abort(), 5000);
     try {
       const response = await fetch("/api/unfold-ask", {signal: controller.signal});
-      const capability = response.ok && await response.json();
-      desktopAnswers = capability.available === true;
-      if (capability.available === false) {
+      const capability = response.ok ? await response.json().catch(() => null) : null;
+      desktopAnswers = capability?.available === true;
+      if (capability?.available === false) {
         desktopBuildState = "local-unavailable";
         showReply();
       }

@@ -356,10 +356,12 @@
 
     // Build beat 0 as title card
     let introSub = "";
+    let introFull = "";
     let introSay = "";
     if (sections.length && sections[0].items.length && sections[0].items[0].kind === "paragraph" && sections[0].chapter === "Start") {
       const intro = sections[0].items.shift();
-      introSub = cleanInlinePlain(intro.text).slice(0, 140);
+      introFull = cleanInlinePlain(intro.text);
+      introSub = introFull.slice(0, 140);
       introSay = firstSentence(intro.text, 180);
     } else {
       introSay = `Let’s walk through ${title} step by step.`;
@@ -373,7 +375,7 @@
     // Convert remaining sections into beats (capped cleanly at 18 beats by cleanScript)
     for (let sIdx = 0; sIdx < sections.length; sIdx++) {
       const sec = sections[sIdx];
-      let chapterAssigned = sIdx === 0 && sec.chapter === "Start";
+      let chapterAssigned = sIdx === 0;
       const attachChapter = beat => {
         if (!chapterAssigned && sec.chapter) {
           beat.chapter = sec.chapter;
@@ -428,8 +430,8 @@
     // If only 1–2 beats exist, try splitting multi-sentence text into additional beats
     if (beats.length < 3) {
       const expandable = sections.flatMap(s => s.items).filter(it => it.kind === "paragraph");
-      if (expandable.length === 0 && introSub) {
-        const sents = splitSentences(introSub);
+      if (expandable.length === 0 && introFull) {
+        const sents = splitSentences(introFull);
         if (sents.length >= 2) {
           for (let k = 1; k < sents.length && beats.length < 3; k++) {
             beats.push({

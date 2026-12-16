@@ -125,7 +125,7 @@
     "runner": "command",
     "target_module": "",
     "target_class": "",
-    "target_file": "/Users/warren/Projects/unfold",
+    "target_file": ".",
     "check_command": "node tests/smoke.mjs --screenshots .proofstage/artifacts",
     "timeout_seconds": 30,
     "deterministic": true,

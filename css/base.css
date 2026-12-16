@@ -555,7 +555,7 @@ dialog:modal{overscroll-behavior:contain}
 .uf-studio-util{min-height:44px;font-size:13px;padding:0 12px}
 @media (max-width:560px){
   .uf-studio-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-  .uf-share .uf-studio-util{width:100%;min-width:0;padding:0 6px;font-size:12.5px;justify-content:center;text-align:center}
+  .uf-share .uf-studio-util{width:100%;min-width:0;height:auto;padding:6px;white-space:normal;line-height:1.25;font-size:12.5px;justify-content:center;text-align:center}
 }
 #ufNewText,#ufNewTopic,#ufNewImport,.uf-new-fallback{box-sizing:border-box;width:100%;resize:vertical;padding:10px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:8px;font:inherit}
 #ufNewImport[aria-invalid="true"]{border-color:var(--bad)}

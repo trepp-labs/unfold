@@ -239,14 +239,14 @@
   });
 
   /* ================= snippet ================= */
-  const LANGS = {
+  const LANGS = Object.assign(Object.create(null), {
     javascript: "javascript", js: "javascript", jsx: "javascript", typescript: "javascript", ts: "javascript", json: "javascript",
     python: "python", py: "python",
     htmlmixed: "htmlmixed", html: "htmlmixed", xml: "htmlmixed",
     css: "css",
     clike: "clike", c: "clike", cpp: "clike", "c++": "clike", java: "clike", csharp: "clike"
-  };
-  const MODES = {javascript: "javascript", python: "python", htmlmixed: "htmlmixed", css: "css", clike: "text/x-c++src"};
+  });
+  const MODES = Object.assign(Object.create(null), {javascript: "javascript", python: "python", htmlmixed: "htmlmixed", css: "css", clike: "text/x-c++src"});
 
   function cleanSnippet(raw) {
     if (!obj(raw)) return null;
