@@ -144,7 +144,24 @@
       return { value: JSON.parse(candidate), repaired, warnings };
     } catch (firstErr) {
       let next = candidate;
-      const smartQuoted = next.replace(/[\u201C\u201D]/g, '"');
+      let smartQuoted = "";
+      let inStr = false, escaped = false;
+      for (let i = 0; i < next.length; i++) {
+        const ch = next[i];
+        if (inStr) {
+          smartQuoted += ch;
+          if (escaped) escaped = false;
+          else if (ch === "\\") escaped = true;
+          else if (ch === '"') inStr = false;
+        } else if (ch === '"') {
+          inStr = true;
+          smartQuoted += ch;
+        } else if (ch === "\u201C" || ch === "\u201D") {
+          smartQuoted += '"';
+        } else {
+          smartQuoted += ch;
+        }
+      }
       if (smartQuoted !== next) {
         next = smartQuoted;
         repaired = true;

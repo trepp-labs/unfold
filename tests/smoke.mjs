@@ -174,16 +174,28 @@ async function launchChrome() {
     });
 
     const page = {
-      send(method, params = {}) {
+      send(method, params = {}, timeoutMs = 15000) {
         const id = nextId++;
         return new Promise((resolve, reject) => {
-          pending.set(id, { resolve, reject });
+          const timer = setTimeout(() => {
+            if (pending.delete(id)) reject(new Error(`CDP timeout after ${timeoutMs}ms: ${method}`));
+          }, timeoutMs);
+          pending.set(id, {
+            resolve: val => { clearTimeout(timer); resolve(val); },
+            reject: err => { clearTimeout(timer); reject(err); },
+          });
           ws.send(JSON.stringify({ id, method, params }));
         });
       },
       on(method, fn) {
         if (!listeners.has(method)) listeners.set(method, []);
         listeners.get(method).push(fn);
+      },
+      off(method, fn) {
+        const list = listeners.get(method);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
       },
       async evaluate(expression) {
         const res = await this.send("Runtime.evaluate", {
@@ -197,10 +209,12 @@ async function launchChrome() {
         }
         return res.result?.value;
       },
-      async navigate(url) {
+      async navigate(url, timeoutMs = 15000) {
         await this.send("Page.bringToFront");
-        const loaded = new Promise(resolve => {
-          const handler = () => resolve();
+        const loaded = new Promise((resolve, reject) => {
+          const cleanup = () => { clearTimeout(timer); this.off("Page.loadEventFired", handler); };
+          const handler = () => { cleanup(); resolve(); };
+          const timer = setTimeout(() => { cleanup(); reject(new Error(`Navigation timeout after ${timeoutMs}ms: ${url}`)); }, timeoutMs);
           this.on("Page.loadEventFired", handler);
         });
         await this.send("Page.navigate", { url });
@@ -321,7 +335,7 @@ async function run() {
       assert.equal(item.countEnd, `${item.total} / ${item.total}`, `Lesson ${item.index + 1} final step count mismatch`);
       assert.ok(item.board0 > 0 && item.boardEnd > 0, `Lesson ${item.index + 1} rendered empty board`);
     }
-    console.log("PASS [1/16] All 6 built-in lessons load and advance cleanly");
+    console.log("PASS [1/18] All 6 built-in lessons load and advance cleanly");
 
     // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
     await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -357,7 +371,7 @@ async function run() {
     assert.equal(deepLinkCheck.overflowDesktop, false, "Desktop 1280px has horizontal overflow");
     assert.equal(deepLinkCheck.solarPos, "relative", `Solar diagram CSS did not apply (position=${deepLinkCheck.solarPos})`);
     assert.equal(deepLinkCheck.solarRadius, "50%", `Solar diagram CSS did not apply (borderRadius=${deepLinkCheck.solarRadius})`);
-    console.log(`PASS [2/16] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
+    console.log(`PASS [2/18] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
 
     if (screenshotDir) {
       await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -407,7 +421,7 @@ async function run() {
     ]) {
       assert.ok(exportCheck.md.includes(needle), `Markdown export missing expected text: ${needle}\n---\n${exportCheck.md}`);
     }
-    console.log("PASS [3/16] notes() & markdown() export all 9 blocks-text.js block types cleanly");
+    console.log("PASS [3/18] notes() & markdown() export all 9 blocks-text.js block types cleanly");
 
     // 4. demoLink() preserves ?step=N
     const linkCheck = await cdp.evaluate(`(async () => {
@@ -422,7 +436,7 @@ async function run() {
     assert.ok(linkCheck.linkStep1.includes("lesson=6") && !linkCheck.linkStep1.includes("step="), `Unexpected step-1 demoLink: ${linkCheck.linkStep1}`);
     assert.ok(linkCheck.linkStep3.includes("lesson=6") && linkCheck.linkStep3.includes("step=3"), `Expected lesson=6&step=3 in demoLink, got: ${linkCheck.linkStep3}`);
     assert.equal(linkCheck.hasDeadOpenDesktop, false, "Dead #ufOpenDesktop element should be removed");
-    console.log(`PASS [4/16] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
+    console.log(`PASS [4/18] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
 
     // 5. Hosted "Build a lesson" 2-step web flow (Copy prompt + Import & Play)
     const webFlowCheck = await cdp.evaluate(`(async () => {
@@ -505,7 +519,7 @@ async function run() {
     assert.equal(importResult.title, "Imported Hash Table Lesson", `Unexpected imported title: ${importResult.title}`);
     assert.equal(importResult.count, "1 / 3", `Unexpected imported count: ${importResult.count}`);
     assert.equal(importResult.shareLinkEnabled, true, "Imported lesson should produce a shareable link");
-    console.log("PASS [5/16] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
+    console.log("PASS [5/18] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
 
     // 6. Mobile 390px layout, >=44px tap targets, controls below caption/timeline & visual proof
     await cdp.setViewport(390, 844, true);
@@ -550,7 +564,7 @@ async function run() {
         await cdp.screenshot(path.join(screenshotDir, `mobile-${width}-end.png`));
       }
     }
-    console.log(`PASS [6/16] Mobile 390px/511px layout fits, ${mobileCheck.tapCount} tap targets >=44px, controls clear caption & timeline`);
+    console.log(`PASS [6/18] Mobile 390px/511px layout fits, ${mobileCheck.tapCount} tap targets >=44px, controls clear caption & timeline`);
 
     // 7. P1 Security: imported beat-0 run is stripped, never persisted, and manual worker Run cannot bypass network locks
     await cdp.setViewport(1280, 800, false);
@@ -655,7 +669,7 @@ async function run() {
     assert.equal(reloadCheck.runBtnDisabled, true, "Saved imported lesson must remain read-only after reload");
     assert.equal(reloadCheck.consoleOut, "", "Saved imported lesson must not auto-run after reload");
     assert.equal(probeHits.length, 0, `Reloaded imported lesson leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
-    console.log("PASS [7/16] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
+    console.log("PASS [7/18] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
 
     // 8. Strict ?lesson/?step validation, draft preservation on invalid step, CSP worker/feature-detection + QR, and malformed/NUL URL 400
     // Seed a saved draft on lesson 1 step 1, then visit an invalid step with ?question= to ensure it is NOT overwritten
@@ -750,7 +764,7 @@ async function run() {
     assert.equal(badUrlResp.status, 400, `Expected 400 for malformed URI encoding, got ${badUrlResp.status}`);
     const nulUrlResp = await fetch(`${baseUrl}/%00`);
     assert.equal(nulUrlResp.status, 400, `Expected 400 for NUL byte URI path, got ${nulUrlResp.status}`);
-    console.log("PASS [8/16] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
+    console.log("PASS [8/18] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
 
     // 9. Share link round trip for an imported lesson, at every one of its steps. Bugs: the link dropped the current
     // step (built-in lessons keep it), and a short link left in the address was shared in place of the lesson on screen.
@@ -824,7 +838,7 @@ async function run() {
       assert.equal(reopened.errorHidden, true, "Shared link must open without a link error");
       assert.equal(reopened.notes, shared.notes, "Shared link must open the same lesson content");
     }
-    console.log(`PASS [9/16] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
+    console.log(`PASS [9/18] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
 
     // 10. Markdown download and print notes keep the player's **bold** and `code`. Bug: both showed the raw markers.
     // The page is the shared link reopened at the last step above.
@@ -839,7 +853,7 @@ async function run() {
     assert.ok(reopened.notes.split("\n").includes("That overlap is called a **collision**."), `Markdown download must keep bold text:\n${reopened.notes}`);
     assert.deepEqual(exportFormatting.printBold, ["collision"], "Print notes must show bold text in bold");
     assert.ok(!exportFormatting.printText.includes("**"), `Print notes must not show raw ** markers: ${exportFormatting.printText}`);
-    console.log("PASS [10/16] Markdown download and print notes keep bold and code formatting");
+    console.log("PASS [10/18] Markdown download and print notes keep bold and code formatting");
 
     // 11. An invalid-link message clears once another lesson is opened. Bug: it kept saying the first lesson was shown.
     await cdp.navigate(`${baseUrl}/?lesson=0`);
@@ -853,7 +867,7 @@ async function run() {
     assert.equal(linkErrorCheck.shownAtStart, true, "Expected #ufLinkError for ?lesson=0");
     assert.equal(linkErrorCheck.title, "A vinaigrette that holds", `Expected lesson 3 after picking its tab, got ${linkErrorCheck.title}`);
     assert.equal(linkErrorCheck.hiddenAfter, true, "Invalid-link message must clear after another lesson is opened");
-    console.log("PASS [11/16] Invalid-link message clears after another lesson is opened");
+    console.log("PASS [11/18] Invalid-link message clears after another lesson is opened");
 
     // 12. Keyboard. Bugs: Next lesson dropped focus to the page, and the code editor kept Tab with no stated way out.
     await cdp.navigate(`${baseUrl}/?lesson=2&step=13`);
@@ -885,7 +899,7 @@ async function run() {
     await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     assert.equal(await cdp.evaluate(`!!document.activeElement.closest(".CodeMirror")`), false, "Escape must move focus out of the code editor");
-    console.log("PASS [12/16] Next lesson keeps keyboard focus; code editor states and honours its Escape exit");
+    console.log("PASS [12/18] Next lesson keeps keyboard focus; code editor states and honours its Escape exit");
 
     // 13. P1-27 Multi-tab lesson-save concurrency (real two tabs in one Chrome profile sharing localStorage + Web Locks)
     await cdp.setViewport(1280, 800, false);
@@ -1061,7 +1075,7 @@ async function run() {
         "No-lock fallback must not clobber existing localStorage"
       );
 
-      console.log("PASS [13/16] P1-27 multi-tab save race fixed (sequential + concurrent + storage sync + reload + no-lock fallback)");
+      console.log("PASS [13/18] P1-27 multi-tab save race fixed (sequential + concurrent + storage sync + reload + no-lock fallback)");
     } finally {
       await tabB.closeTab();
     }
@@ -1141,7 +1155,7 @@ async function run() {
     assert.equal(studioCheck.dialogClosed, true, "Studio dialog should close on Markdown import");
     assert.equal(studioCheck.importedTitle, "How HTTP Caching Works", `Unexpected Markdown imported title: ${studioCheck.importedTitle}`);
     assert.ok(/^1 \/ [4-9]/.test(studioCheck.importedCount), `Expected >=4 beats from Markdown lesson, got ${studioCheck.importedCount}`);
-    console.log(`PASS [14/16] Round 2 Create/Import Studio: live preview, repair hints, JSON auto-repair, and 1-shot Markdown import (${studioCheck.importedCount})`);
+    console.log(`PASS [14/18] Round 2 Create/Import Studio: live preview, repair hints, JSON auto-repair, and 1-shot Markdown import (${studioCheck.importedCount})`);
 
     if (screenshotDir) {
       await cdp.evaluate(`(() => {
@@ -1205,7 +1219,7 @@ async function run() {
       await cdp.screenshot(path.join(screenshotDir, "mobile-390-studio-preview.png"));
     }
     await cdp.evaluate(`document.getElementById("ufNewDialog").close()`);
-    console.log(`PASS [15/16] Interactive chapter scrubber (${scrubberCheck.chapCount} chapters), word-synced captions, and 390px >=44px mobile fit`);
+    console.log(`PASS [15/18] Interactive chapter scrubber (${scrubberCheck.chapCount} chapters), word-synced captions, and 390px >=44px mobile fit`);
 
     // 16. Round 2 Portable Export: Download JSON + Download self-contained standalone HTML opened in real tab with ?step=2 and XSS payload
     await cdp.setViewport(1280, 800, false);
@@ -1319,7 +1333,7 @@ async function run() {
       await exportTab.closeTab();
       try { fs.unlinkSync(tmpHtmlPath); } catch {}
     }
-    console.log("PASS [16/17] Portable export: Download JSON + self-contained standalone HTML (?step=2, 0 XSS, 0 errors)");
+    console.log("PASS [16/18] Portable export: Download JSON + self-contained standalone HTML (?step=2, 0 XSS, 0 errors)");
 
     // 17) Page CSP permits connecting to local Mac Kokoro endpoint (127.0.0.1:18793) without securitypolicyviolation
     // Bind a lightweight mock Kokoro health responder on 127.0.0.1:18793 if not already running (e.g. CI),
@@ -1373,10 +1387,58 @@ async function run() {
     } finally {
       if (mockKokoro) await new Promise(r => mockKokoro.close(r));
     }
-    console.log("PASS [17/17] Page CSP allows local Mac Kokoro probe (127.0.0.1:18793) with 0 CSP violations");
+    console.log("PASS [17/18] Page CSP allows local Mac Kokoro probe (127.0.0.1:18793) with 0 CSP violations");
+
+    // 18. Theme switcher persistence, Studio sample buttons, <main> landmark, and 390px mobile Share dialog fit
+    await cdp.setViewport(390, 844, true);
+    await cdp.navigate(`${baseUrl}/`);
+    const controlsCheck = await cdp.evaluate(`(async () => {
+      const hasMain = !!document.querySelector("main#ufPlayer");
+      const themeSel = document.getElementById("ufTheme");
+      themeSel.value = "blueprint";
+      themeSel.dispatchEvent(new Event("change", { bubbles: true }));
+      const themeApplied = document.documentElement.dataset.theme;
+      const themeSaved = localStorage.getItem("unfold.theme");
+
+      // Exercise Studio sample buttons on 390px mobile
+      document.getElementById("ufNewQuestion").click();
+      await new Promise(r => setTimeout(r, 60));
+      document.getElementById("ufStudioSampleMd").click();
+      await new Promise(r => setTimeout(r, 40));
+      const mdPreviewVisible = !document.getElementById("ufStudioPreview").hidden;
+      document.getElementById("ufStudioSampleJson").click();
+      await new Promise(r => setTimeout(r, 40));
+      const jsonPreviewVisible = !document.getElementById("ufStudioPreview").hidden;
+      const utilOverflow = Array.from(document.querySelectorAll(".uf-studio-util"))
+        .some(b => b.scrollWidth > b.clientWidth + 2);
+      document.getElementById("ufNewDialog").close();
+
+      // Exercise 390px mobile Share dialog fit & email draft href
+      document.getElementById("ufShare").click();
+      await new Promise(r => setTimeout(r, 80));
+      const shareDlg = document.getElementById("ufShareDialog");
+      const shareRect = shareDlg.getBoundingClientRect();
+      const emailHref = document.getElementById("ufEmailNotes").getAttribute("href") || "";
+      const shareOverflow = shareDlg.scrollWidth > shareDlg.clientWidth + 2 || shareRect.width > window.innerWidth + 1;
+      shareDlg.close();
+
+      // Reset theme to original
+      themeSel.value = "original";
+      themeSel.dispatchEvent(new Event("change", { bubbles: true }));
+      return { hasMain, themeApplied, themeSaved, mdPreviewVisible, jsonPreviewVisible, utilOverflow, emailHref, shareOverflow };
+    })()`);
+    assert.equal(controlsCheck.hasMain, true, "Expected <main id='ufPlayer'> landmark");
+    assert.equal(controlsCheck.themeApplied, "blueprint", `Theme did not apply: ${controlsCheck.themeApplied}`);
+    assert.equal(controlsCheck.themeSaved, "blueprint", `Theme did not persist: ${controlsCheck.themeSaved}`);
+    assert.equal(controlsCheck.mdPreviewVisible, true, "Try Markdown sample button did not render preview");
+    assert.equal(controlsCheck.jsonPreviewVisible, true, "Try JSON sample button did not render preview");
+    assert.equal(controlsCheck.utilOverflow, false, "Mobile 3-column Studio utility buttons overflowed horizontally");
+    assert.ok(controlsCheck.emailHref.startsWith("mailto:"), `Expected mailto: href on #ufEmailNotes, got: ${controlsCheck.emailHref}`);
+    assert.equal(controlsCheck.shareOverflow, false, "390px mobile Share dialog overflowed horizontally");
+    console.log("PASS [18/18] Theme persistence, Studio sample buttons, <main> landmark, and 390px mobile Share dialog fit");
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
-    console.log(`ALL 17 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+    console.log(`ALL 18 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
   } finally {
     await cdp.close();
     server.close();

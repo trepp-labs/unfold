@@ -932,3 +932,64 @@ test("Cascade Wave 1/2 regressions: snippet LANGS prototype guard, markdownToLes
   assert.equal(fakeVal.textContent, "85%", "Must set final value immediately before first rAF frame for hidden tabs");
 });
 
+test("Cascade Batch A regressions: cleanMath escaped $, parseJsonWithRepair inner curly quotes, standaloneHtml filename & modifier keys, branch notes fallback", () => {
+  const U = createUnfoldVm();
+
+  // UNF-BLK-3: cleanMath preserves trailing backslash-escaped \$ while stripping unescaped $ delimiters
+  const mathEsc = U.blocks.sanitize({ type: "math", lines: ["\\text{cost} = 5\\$", "$x^2 + 1$"] });
+  assert.deepEqual(Array.from(mathEsc.lines), ["\\text{cost} = 5\\$", "x^2 + 1"]);
+
+  // UNF-UI-2: parseJsonWithRepair keeps curly quotes inside straight-quoted strings intact when fixing trailing commas
+  const jsonWithCurlyInside = [
+    "{",
+    '  "kind": "Idea",',
+    '  "title": "Curly “Quotes” Inside",',
+    '  "beats": [',
+    '    {"say": "Say “hello” cleanly.", "do": [{"show": {"type": "title", "text": "Say “hello”"}}]},',
+    '    {"say": "Second beat.", "do": [{"show": {"type": "text", "text": "Second"}}]},',
+    '    {"say": "Third beat.", "do": [{"show": {"type": "callout", "text": "Done", "tone": "good"}}]},',
+    "  ],",
+    "}",
+  ].join("\n");
+  const repairedCurly = U.studio.inspectInput(jsonWithCurlyInside);
+  assert.equal(repairedCurly.ok, true, `Expected trailing-comma JSON with inner curly quotes to repair cleanly: ${JSON.stringify(repairedCurly.issues)}`);
+  assert.equal(repairedCurly.lesson.title, "Curly “Quotes” Inside");
+
+  // UNF-ENG-4: standaloneHtml preserves previous edit filename and ignores modifier keys in keydown
+  const html = U.share.standaloneHtml({
+    title: "Code Continuity",
+    beats: [
+      { say: "One", do: [{ edit: { file: "app.js", to: "const x = 1;" } }] },
+      { say: "Two", do: [{ edit: { to: "const x = 2;" } }] },
+      { say: "Three", do: [{ show: { type: "text", text: "Done" } }] },
+    ],
+  });
+  assert.ok(html.includes("if(a.edit.file)file=a.edit.file;"), "standaloneHtml must preserve previous edit filename when omitted");
+  assert.ok(html.includes("if(e.metaKey||e.ctrlKey||e.altKey)return;"), "standaloneHtml keydown must ignore modifier key combos");
+
+  // UNF-ENG-5: notes() falls back to raw IDs instead of printing "undefined" for missing branch nodes
+  const branchNotes = U.share.notes({
+    title: "Branch Fallback",
+    beats: [
+      {
+        say: "Check path",
+        do: [
+          {
+            show: {
+              type: "branch",
+              nodes: [{ id: "start", label: "Start" }],
+              edges: [{ from: "start", to: "missing_node", label: "yes" }],
+              hot: "missing_hot",
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const flatNotes = JSON.stringify(branchNotes);
+  assert.ok(!flatNotes.includes("undefined"), `notes() must not emit 'undefined' for missing branch IDs: ${flatNotes}`);
+  assert.ok(flatNotes.includes("Start → missing_node (yes)"), `Expected raw ID fallback in branch edge: ${flatNotes}`);
+  assert.ok(flatNotes.includes("Focus: missing_hot"), `Expected raw ID fallback in branch focus: ${flatNotes}`);
+});
+
+

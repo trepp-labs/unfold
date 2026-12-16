@@ -37,9 +37,11 @@
       if (button) {
         if (active) button.setAttribute("aria-current", "step");
         else button.removeAttribute("aria-current");
+        row.removeAttribute("aria-current");
+      } else {
+        if (active) row.setAttribute("aria-current", "true");
+        else row.removeAttribute("aria-current");
       }
-      if (active) row.setAttribute("aria-current", "true");
-      else row.removeAttribute("aria-current");
     });
     const sun = root.querySelector(".uf-diagram-solar");
     if (sun) {
@@ -88,6 +90,7 @@
           if (jump) {
             connect(pin, id, "pin");
             pin.tabIndex = -1;
+            pin.setAttribute("aria-hidden", "true");
             pin.setAttribute("aria-label", "Jump to " + label);
             // Touch hit areas overlap, so a tap goes to the pin whose centre is nearest.
             pin.onclick = event => {

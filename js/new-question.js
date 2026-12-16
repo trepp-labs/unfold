@@ -233,23 +233,26 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
           return;
         }
       }
+      const submittedOpening = opening;
+      const stillOpen = () => dialog.open && opening === submittedOpening;
       importBtn.disabled = true;
       setImportStatus("");
       try {
         await openLesson(analysis ? analysis.lesson : raw, {imported: true});
+        if (!stillOpen()) return;
         importField.value = "";
         renderStudioAnalysis(null);
         setImportStatus("");
         dialog.close();
         byId("ufTitle").focus();
       } catch (error) {
-        setImportStatus(error?.message === "too short" ?
+        if (stillOpen()) setImportStatus(error?.message === "too short" ?
           "That lesson needs at least 3 beats. Paste the full JSON object." :
           error?.message === "Generated lesson has no board content or code." ?
           "That lesson has no board content or code to display. Paste the full JSON object." :
           "Could not read that lesson JSON. Paste the full JSON object returned by Claude or ChatGPT.");
       } finally {
-        importBtn.disabled = false;
+        if (stillOpen()) importBtn.disabled = false;
       }
     };
   }
