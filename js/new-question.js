@@ -18,7 +18,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
   const studio = window.Unfold.studio;
   const el = window.Unfold.util.el;
   const theme = byId("ufTheme");
-  const loopback = /^(localhost|127(?:\.\d+){3})$/i.test(location.hostname);
+  const loopback = /^(localhost|127(?:\.\d+){3}|\[::1\]|::1)$/i.test(location.hostname);
   // Desktop Unfold takes up to 14,000 characters of prompt; the rest of it is the lesson format.
   const prompt = window.Unfold.generation.prompt;
   field.maxLength = 14000 - prompt("").length;
@@ -233,23 +233,26 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
           return;
         }
       }
+      const submittedOpening = opening;
+      const stillOpen = () => dialog.open && opening === submittedOpening;
       importBtn.disabled = true;
       setImportStatus("");
       try {
         await openLesson(analysis ? analysis.lesson : raw, {imported: true});
+        if (!stillOpen()) return;
         importField.value = "";
         renderStudioAnalysis(null);
         setImportStatus("");
         dialog.close();
         byId("ufTitle").focus();
       } catch (error) {
-        setImportStatus(error?.message === "too short" ?
+        if (stillOpen()) setImportStatus(error?.message === "too short" ?
           "That lesson needs at least 3 beats. Paste the full JSON object." :
           error?.message === "Generated lesson has no board content or code." ?
           "That lesson has no board content or code to display. Paste the full JSON object." :
           "Could not read that lesson JSON. Paste the full JSON object returned by Claude or ChatGPT.");
       } finally {
-        importBtn.disabled = false;
+        if (stillOpen()) importBtn.disabled = false;
       }
     };
   }

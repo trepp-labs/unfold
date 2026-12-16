@@ -302,10 +302,10 @@ body{
   opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s;
 }
 /* keep edge tips inside the player */
-.uf-chap:first-child .uf-tip{left:0;transform:translate(0,4px)}
-.uf-chap:first-child .uf-seg:hover .uf-tip,.uf-chap:first-child .uf-seg:focus-visible .uf-tip{transform:none}
-.uf-chap:last-child:not(:first-child) .uf-tip{left:auto;right:0;transform:translate(0,4px)}
-.uf-chap:last-child:not(:first-child) .uf-seg:hover .uf-tip,.uf-chap:last-child:not(:first-child) .uf-seg:focus-visible .uf-tip{transform:none}
+.uf-chap:first-child .uf-seg:first-child .uf-tip{left:0;transform:translate(0,4px)}
+.uf-chap:first-child .uf-seg:first-child:hover .uf-tip,.uf-chap:first-child .uf-seg:first-child:focus-visible .uf-tip{transform:none}
+.uf-chap:last-child .uf-seg:last-child:not(:first-child) .uf-tip,.uf-chap:last-child:not(:first-child) .uf-seg:last-child .uf-tip{left:auto;right:0;transform:translate(0,4px)}
+.uf-chap:last-child .uf-seg:last-child:not(:first-child):hover .uf-tip,.uf-chap:last-child .uf-seg:last-child:not(:first-child):focus-visible .uf-tip,.uf-chap:last-child:not(:first-child) .uf-seg:last-child:hover .uf-tip,.uf-chap:last-child:not(:first-child) .uf-seg:last-child:focus-visible .uf-tip{transform:none}
 
 /* ---------- transport bar ---------- */
 .uf-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 20px 18px}
@@ -555,7 +555,7 @@ dialog:modal{overscroll-behavior:contain}
 .uf-studio-util{min-height:44px;font-size:13px;padding:0 12px}
 @media (max-width:560px){
   .uf-studio-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-  .uf-share .uf-studio-util{width:100%;min-width:0;padding:0 6px;font-size:12.5px;justify-content:center;text-align:center}
+  .uf-share .uf-studio-util{width:100%;min-width:0;height:auto;padding:6px;white-space:normal;line-height:1.25;font-size:12.5px;justify-content:center;text-align:center}
 }
 #ufNewText,#ufNewTopic,#ufNewImport,.uf-new-fallback{box-sizing:border-box;width:100%;resize:vertical;padding:10px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:8px;font:inherit}
 #ufNewImport[aria-invalid="true"]{border-color:var(--bad)}

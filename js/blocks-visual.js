@@ -166,8 +166,13 @@
     for (const x of src) {
       if (lines.length >= 10) break;
       /* Authors sometimes wrap TeX in $ signs or \[ \]; KaTeX wants the bare expression. */
-      const tex = str(obj(x) ? x.tex : x, 400).trim()
-        .replace(/^\$\$?|\$\$?$/g, "").replace(/^\\\[|\\\]$/g, "").trim();
+      let tex = str(obj(x) ? x.tex : x, 400).trim().replace(/^\$\$?/, "");
+      if (/\$\$?$/.test(tex)) {
+        const stripped = tex.replace(/\$\$?$/, "");
+        const trailingSlashes = (stripped.match(/\\+$/) || [""])[0].length;
+        if (trailingSlashes % 2 === 0) tex = stripped;
+      }
+      tex = tex.replace(/^\\\[|\\\]$/g, "").trim();
       const note = obj(x) && x.note != null ? str(x.note, 120).trim() : "";
       if (!tex) continue;
       lines.push(note ? {tex, note} : tex);
@@ -239,14 +244,14 @@
   });
 
   /* ================= snippet ================= */
-  const LANGS = {
+  const LANGS = Object.assign(Object.create(null), {
     javascript: "javascript", js: "javascript", jsx: "javascript", typescript: "javascript", ts: "javascript", json: "javascript",
     python: "python", py: "python",
     htmlmixed: "htmlmixed", html: "htmlmixed", xml: "htmlmixed",
     css: "css",
     clike: "clike", c: "clike", cpp: "clike", "c++": "clike", java: "clike", csharp: "clike"
-  };
-  const MODES = {javascript: "javascript", python: "python", htmlmixed: "htmlmixed", css: "css", clike: "text/x-c++src"};
+  });
+  const MODES = Object.assign(Object.create(null), {javascript: "javascript", python: "python", htmlmixed: "htmlmixed", css: "css", clike: "text/x-c++src"});
 
   function cleanSnippet(raw) {
     if (!obj(raw)) return null;
@@ -297,7 +302,9 @@
       tokens(b.lines, b.lang || "javascript").forEach((row, i) => {
         const line = el("div", "uf-snip-line");
         line.style.setProperty("--i", i);
-        line.appendChild(el("span", "uf-snip-no", String(i + 1)));
+        const no = el("span", "uf-snip-no", String(i + 1));
+        no.setAttribute("aria-hidden", "true");
+        line.appendChild(no);
         const text = el("span", "uf-snip-text");
         row.forEach(tok => {
           const cls = tok[1] ? String(tok[1]).split(/\s+/).filter(s => /^[a-z][a-z0-9-]*$/.test(s)).map(s => "uf-t-" + s).join(" ") : "";

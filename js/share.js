@@ -208,13 +208,13 @@
           rows.push(["h4", "Decision paths"]);
           for (const {from, to, label} of block.edges) {
             const condition = label ? ` (${label})` : "";
-            rows.push(["p", `${labels.get(from)} → ${labels.get(to)}${condition}`]);
+            rows.push(["p", `${labels.get(from) ?? from} → ${labels.get(to) ?? to}${condition}`]);
           }
           const connected = new Set(block.edges.flatMap(({from, to}) => [from, to]));
           for (const [id, label] of labels) {
             if (!connected.has(id)) rows.push(["p", label]);
           }
-          if (block.hot) rows.push(["p", `Focus: ${labels.get(block.hot)}`]);
+          if (block.hot) rows.push(["p", `Focus: ${labels.get(block.hot) ?? block.hot}`]);
         }
         if (block?.type === "diagram") {
           rows.push(["h4", block.title || "Diagram"]);
@@ -409,7 +409,7 @@
       "function hi(spans,at){spans.forEach((s,i)=>{s.classList.toggle('w-dim',i>at);s.classList.toggle('w-cur',i===at);});}",
       "function renderAt(k){",
       "const board=$('ufBoard');board.textContent='';const on=new Map();let first=0;if(!hasCode){for(let j=k;j>0;j--)if(beats[j].chapter){first=j;break;}}let code='',file='';",
-      "for(let j=first;j<=k;j++){if(beats[j].chapter){board.textContent='';on.clear();}for(const a of beats[j].do||[]){if(a.edit){code=a.edit.to||'';file=a.edit.file||'';}else if(a.show){const n=renderBlock(a.show);const old=a.show.id&&on.get(a.show.id);if(old&&old.isConnected)old.replaceWith(n);else board.append(n);if(a.show.id)on.set(a.show.id,n);[...board.children].forEach(c=>c.classList.toggle('old',c!==n));}else if(a.hide&&on.has(a.hide)){on.get(a.hide).remove();on.delete(a.hide);}}}",
+      "for(let j=first;j<=k;j++){if(beats[j].chapter){board.textContent='';on.clear();}for(const a of beats[j].do||[]){if(a.edit){code=a.edit.to||'';if(a.edit.file)file=a.edit.file;}else if(a.show){const n=renderBlock(a.show);const old=a.show.id&&on.get(a.show.id);if(old&&old.isConnected)old.replaceWith(n);else board.append(n);if(a.show.id)on.set(a.show.id,n);[...board.children].forEach(c=>c.classList.toggle('old',c!==n));}else if(a.hide&&on.has(a.hide)){on.get(a.hide).remove();on.delete(a.hide);}}}",
       "if(hasCode){$('ufCode').textContent=code;$('ufCodeFile').textContent=file||'code';}",
       "}",
       "function ui(){",
@@ -435,7 +435,7 @@
       "$('ufBack').onclick=()=>go(idx-1);$('ufNext').onclick=()=>go(idx+1);$('ufReplay').onclick=()=>{tok++;playing=false;play(idx);};",
       "$('ufSpeed').onclick=()=>{speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];$('ufSpeed').textContent=speed+'×';};",
       "$('ufVoice').onclick=()=>{voiceOn=!voiceOn;$('ufVoice').setAttribute('aria-pressed',String(voiceOn));$('ufVoice').textContent=voiceOn?'Voice on':'Voice off';if(!voiceOn)stopSpeech();};",
-      "document.addEventListener('keydown',e=>{if(e.key===' '&&!e.target.closest('button')){e.preventDefault();$('ufPlay').click();}else if(e.key==='ArrowRight')go(idx+1);else if(e.key==='ArrowLeft')go(idx-1);});",
+      "document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key===' '&&!e.target.closest('button')){e.preventDefault();$('ufPlay').click();}else if(e.key==='ArrowRight')go(idx+1);else if(e.key==='ArrowLeft')go(idx-1);});",
       "const sp=new URLSearchParams(location.search).get('step');const initStep=/^[1-9][0-9]*$/.test(sp||'')?Math.min(beats.length-1,Number(sp)-1):0;go(initStep);",
       "})();",
       "</script>",
@@ -573,7 +573,7 @@
           size <= scriptLimit && payload.length <= linkLimit ? hostedPlayer + fragmentPrefix + payload : "");
         if (saved && !saved.ready) create.textContent = "Check short link again";
         copyLink.disabled = !preparedLink;
-        qrPanel.hidden = false;
+        qrPanel.hidden = !preparedLink && !isLocal();
         if (!preparedLink) note.textContent = isLocal() ? "Use a short link or download the lesson notes." : "Download the lesson notes to share this lesson.";
         showShort();
         emailDraft(lesson, preparedLink);

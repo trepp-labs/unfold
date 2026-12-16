@@ -222,7 +222,8 @@
       runs.delete(val);
       val.className = val.className.replace(/\buf-big-(m|s|xs)\b/g, "").trim();
       const size = bigSize(b.value); if (size) val.classList.add(size);
-      if (moving(ctx) && pa.n !== pb.n) countTo(val, pa.n, pb, b.value, ctx); else val.textContent = b.value;
+      val.textContent = b.value;
+      if (moving(ctx) && pa.n !== pb.n) countTo(val, pa.n, pb, b.value, ctx);
       return node;
     },
     duration(block) { const v = block && S(block.value, 120); const p = v && parseNum(v); return p && p.n !== 0 ? COUNT + 150 : 680; },

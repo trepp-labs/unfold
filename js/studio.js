@@ -144,7 +144,24 @@
       return { value: JSON.parse(candidate), repaired, warnings };
     } catch (firstErr) {
       let next = candidate;
-      const smartQuoted = next.replace(/[\u201C\u201D]/g, '"');
+      let smartQuoted = "";
+      let inStr = false, escaped = false;
+      for (let i = 0; i < next.length; i++) {
+        const ch = next[i];
+        if (inStr) {
+          smartQuoted += ch;
+          if (escaped) escaped = false;
+          else if (ch === "\\") escaped = true;
+          else if (ch === '"') inStr = false;
+        } else if (ch === '"') {
+          inStr = true;
+          smartQuoted += ch;
+        } else if (ch === "\u201C" || ch === "\u201D") {
+          smartQuoted += '"';
+        } else {
+          smartQuoted += ch;
+        }
+      }
       if (smartQuoted !== next) {
         next = smartQuoted;
         repaired = true;
@@ -356,10 +373,12 @@
 
     // Build beat 0 as title card
     let introSub = "";
+    let introFull = "";
     let introSay = "";
     if (sections.length && sections[0].items.length && sections[0].items[0].kind === "paragraph" && sections[0].chapter === "Start") {
       const intro = sections[0].items.shift();
-      introSub = cleanInlinePlain(intro.text).slice(0, 140);
+      introFull = cleanInlinePlain(intro.text);
+      introSub = introFull.slice(0, 140);
       introSay = firstSentence(intro.text, 180);
     } else {
       introSay = `Let’s walk through ${title} step by step.`;
@@ -373,7 +392,7 @@
     // Convert remaining sections into beats (capped cleanly at 18 beats by cleanScript)
     for (let sIdx = 0; sIdx < sections.length; sIdx++) {
       const sec = sections[sIdx];
-      let chapterAssigned = sIdx === 0 && sec.chapter === "Start";
+      let chapterAssigned = sIdx === 0;
       const attachChapter = beat => {
         if (!chapterAssigned && sec.chapter) {
           beat.chapter = sec.chapter;
@@ -428,8 +447,8 @@
     // If only 1–2 beats exist, try splitting multi-sentence text into additional beats
     if (beats.length < 3) {
       const expandable = sections.flatMap(s => s.items).filter(it => it.kind === "paragraph");
-      if (expandable.length === 0 && introSub) {
-        const sents = splitSentences(introSub);
+      if (expandable.length === 0 && introFull) {
+        const sents = splitSentences(introFull);
         if (sents.length >= 2) {
           for (let k = 1; k < sents.length && beats.length < 3; k++) {
             beats.push({
