@@ -441,6 +441,15 @@ ${material.trim().slice(0, 12000)}`;
     const to = {next: at + 1, back: at - 1, first: 0, last: count - 1}[command];
     return Number.isInteger(to) && to >= 0 && to < count && to !== at ? to : null;
   }
+  function focusTarget(command, at, count, focusedStep = null) {
+    const to = stepTarget(command, at, count);
+    if (to != null) return to;
+    if ((command === "first" || command === "last") && count > 0) {
+      const end = command === "first" ? 0 : count - 1;
+      if (Number.isInteger(focusedStep) && focusedStep !== end) return end;
+    }
+    return null;
+  }
   function swipeCommand(dx, dy, ms) {
     if (ms > 600 || Math.abs(dx) < 50 || Math.abs(dx) < 1.5 * Math.abs(dy)) return null;
     return dx < 0 ? "next" : "back";
@@ -450,7 +459,7 @@ ${material.trim().slice(0, 12000)}`;
     prompt, parseResponse, parseScript, cleanScript, cleanAction, stripRunActions,
     parsePositiveInt, lessonFingerprint, createMineStore, createBrowserVoice,
     createLocalKokoroVoice, computeWordOffsets, wordIndexForChar,
-    keyCommand, stepTarget, swipeCommand
+    keyCommand, stepTarget, focusTarget, swipeCommand
   };
   if (typeof document === "undefined") return;
 
@@ -1039,9 +1048,19 @@ ${material.trim().slice(0, 12000)}`;
   }
 
   function navigate(command) {
-    const to = stepTarget(command, idx, beats().length);
+    const count = beats().length;
+    const to = stepTarget(command, idx, count);
+    const activeSeg = document.activeElement?.matches?.(".uf-seg") ? document.activeElement : null;
+    const focused = activeSeg ? Number(activeSeg.dataset.k) : null;
+    const focusTo = focusTarget(command, idx, count, focused);
+    if (activeSeg && focusTo != null) {
+      const targetSeg = $("ufTimeline").querySelector(`[data-k="${focusTo}"]`);
+      if (targetSeg) {
+        targetSeg.focus({preventScroll: true});
+        targetSeg.scrollIntoView?.({block: "nearest", inline: "nearest"});
+      }
+    }
     if (to == null) return;
-    if (document.activeElement?.matches(".uf-seg")) $("ufTimeline").querySelector(`[data-k="${to}"]`)?.focus({preventScroll: true});
     step(to, command === "next");
   }
 

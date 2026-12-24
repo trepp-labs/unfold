@@ -1030,7 +1030,7 @@ test("Player keys: Space keeps its native action on buttons, and browser or sele
 });
 
 test("Step bounds: navigation stays inside the lesson and does nothing at either end", () => {
-  const { stepTarget } = createUnfoldVm().generation;
+  const { stepTarget, focusTarget } = createUnfoldVm().generation;
   assert.equal(stepTarget("next", 0, 5), 1);
   assert.equal(stepTarget("back", 3, 5), 2);
   assert.equal(stepTarget("first", 3, 5), 0);
@@ -1041,6 +1041,12 @@ test("Step bounds: navigation stays inside the lesson and does nothing at either
   assert.equal(stepTarget("last", 4, 5), null);
   assert.equal(stepTarget("last", 0, 0), null, "empty lesson");
   assert.equal(stepTarget(null, 2, 5), null);
+  // Home/End on a different focused timeline segment still moves focus to the endpoint without replaying playback.
+  assert.equal(focusTarget("first", 0, 5, 2), 0);
+  assert.equal(focusTarget("last", 4, 5, 1), 4);
+  assert.equal(focusTarget("first", 0, 5, 0), null);
+  assert.equal(focusTarget("last", 4, 5, 4), null);
+  assert.equal(focusTarget("next", 4, 5, 1), null);
 });
 
 test("Swipe: a quick sideways flick steps; taps, slow drags and vertical scrolling do not", () => {
