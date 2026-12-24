@@ -993,3 +993,68 @@ test("Cascade Batch A regressions: cleanMath escaped $, parseJsonWithRepair inne
 });
 
 
+
+// A key event whose target sits inside every selector listed in `inside`.
+function keyEvent(key, inside = [], extra = {}) {
+  return { key, target: { closest: list => list.split(", ").some(sel => inside.includes(sel)) ? {} : null }, ...extra };
+}
+
+test("Player keys: Left/Right/Space/Home/End map to commands and other keys are left alone", () => {
+  const { keyCommand } = createUnfoldVm().generation;
+  const expected = { ArrowLeft: "back", ArrowRight: "next", " ": "toggle", Home: "first", End: "last", f: "full", F: "full" };
+  for (const [key, command] of Object.entries(expected)) assert.equal(keyCommand(keyEvent(key)), command, key);
+  for (const key of ["Tab", "Enter", "ArrowUp", "ArrowDown", "PageDown", "a", "constructor"]) assert.equal(keyCommand(keyEvent(key)), null, key);
+  assert.equal(keyCommand({ key: "End", target: null }), "last", "an event without an element target still works");
+});
+
+test("Player keys: ignored while typing in inputs, textareas, selects, editable text and the code editor", () => {
+  const { keyCommand } = createUnfoldVm().generation;
+  for (const field of ["input", "textarea", "select", "[contenteditable]", ".CodeMirror"]) {
+    for (const key of ["ArrowLeft", "ArrowRight", " ", "Home", "End", "f"]) {
+      assert.equal(keyCommand(keyEvent(key, [field])), null, `${JSON.stringify(key)} inside ${field}`);
+    }
+  }
+});
+
+test("Player keys: Space keeps its native action on buttons, and browser or selection combinations pass through", () => {
+  const { keyCommand } = createUnfoldVm().generation;
+  for (const control of ["button", "summary"]) {
+    assert.equal(keyCommand(keyEvent(" ", [control])), null, `Space on ${control}`);
+    assert.equal(keyCommand(keyEvent("ArrowRight", [control])), "next", `ArrowRight on ${control}`);
+  }
+  for (const flag of ["metaKey", "ctrlKey", "altKey", "defaultPrevented"]) {
+    assert.equal(keyCommand(keyEvent("ArrowLeft", [], { [flag]: true })), null, flag);
+  }
+  assert.equal(keyCommand(keyEvent("End", [], { shiftKey: true })), null, "Shift+End selects text");
+  assert.equal(keyCommand(keyEvent("F", [], { shiftKey: true })), "full");
+});
+
+test("Step bounds: navigation stays inside the lesson and does nothing at either end", () => {
+  const { stepTarget, focusTarget } = createUnfoldVm().generation;
+  assert.equal(stepTarget("next", 0, 5), 1);
+  assert.equal(stepTarget("back", 3, 5), 2);
+  assert.equal(stepTarget("first", 3, 5), 0);
+  assert.equal(stepTarget("last", 1, 5), 4);
+  assert.equal(stepTarget("back", 0, 5), null);
+  assert.equal(stepTarget("first", 0, 5), null);
+  assert.equal(stepTarget("next", 4, 5), null, "the last step must not replay");
+  assert.equal(stepTarget("last", 4, 5), null);
+  assert.equal(stepTarget("last", 0, 0), null, "empty lesson");
+  assert.equal(stepTarget(null, 2, 5), null);
+  // Home/End on a different focused timeline segment still moves focus to the endpoint without replaying playback.
+  assert.equal(focusTarget("first", 0, 5, 2), 0);
+  assert.equal(focusTarget("last", 4, 5, 1), 4);
+  assert.equal(focusTarget("first", 0, 5, 0), null);
+  assert.equal(focusTarget("last", 4, 5, 4), null);
+  assert.equal(focusTarget("next", 4, 5, 1), null);
+});
+
+test("Swipe: a quick sideways flick steps; taps, slow drags and vertical scrolling do not", () => {
+  const { swipeCommand } = createUnfoldVm().generation;
+  assert.equal(swipeCommand(-90, 10, 200), "next");
+  assert.equal(swipeCommand(90, -10, 200), "back");
+  assert.equal(swipeCommand(-20, 0, 80), null, "tap jitter");
+  assert.equal(swipeCommand(-90, 80, 200), null, "diagonal scroll");
+  assert.equal(swipeCommand(5, -300, 200), null, "vertical scroll");
+  assert.equal(swipeCommand(-200, 0, 900), null, "slow drag");
+});

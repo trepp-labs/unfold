@@ -424,10 +424,42 @@ ${material.trim().slice(0, 12000)}`;
     };
   }
 
+  /* ---------- keyboard and swipe navigation ---------- */
+  const KEY_COMMANDS = {" ": "toggle", ArrowRight: "next", ArrowLeft: "back", Home: "first", End: "last", f: "full", F: "full"};
+  function keyCommand(event) {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return null;
+    const command = Object.hasOwn(KEY_COMMANDS, event.key) ? KEY_COMMANDS[event.key] : null;
+    const within = selector => !!event.target?.closest?.(selector);
+    if (within("input, textarea, select, [contenteditable], .CodeMirror")) return null;
+    // Space already activates a focused button or summary.
+    if (command === "toggle" && within("button, summary")) return null;
+    // Shift+Home/End/Arrow extends a text selection.
+    if (event.shiftKey && command !== "full") return null;
+    return command;
+  }
+  function stepTarget(command, at, count) {
+    const to = {next: at + 1, back: at - 1, first: 0, last: count - 1}[command];
+    return Number.isInteger(to) && to >= 0 && to < count && to !== at ? to : null;
+  }
+  function focusTarget(command, at, count, focusedStep = null) {
+    const to = stepTarget(command, at, count);
+    if (to != null) return to;
+    if ((command === "first" || command === "last") && count > 0) {
+      const end = command === "first" ? 0 : count - 1;
+      if (Number.isInteger(focusedStep) && focusedStep !== end) return end;
+    }
+    return null;
+  }
+  function swipeCommand(dx, dy, ms) {
+    if (ms > 600 || Math.abs(dx) < 50 || Math.abs(dx) < 1.5 * Math.abs(dy)) return null;
+    return dx < 0 ? "next" : "back";
+  }
+
   U.generation = {
     prompt, parseResponse, parseScript, cleanScript, cleanAction, stripRunActions,
     parsePositiveInt, lessonFingerprint, createMineStore, createBrowserVoice,
-    createLocalKokoroVoice, computeWordOffsets, wordIndexForChar
+    createLocalKokoroVoice, computeWordOffsets, wordIndexForChar,
+    keyCommand, stepTarget, focusTarget, swipeCommand
   };
   if (typeof document === "undefined") return;
 
@@ -1015,6 +1047,23 @@ ${material.trim().slice(0, 12000)}`;
     ui();
   }
 
+  function navigate(command) {
+    const count = beats().length;
+    const to = stepTarget(command, idx, count);
+    const activeSeg = document.activeElement?.matches?.(".uf-seg") ? document.activeElement : null;
+    const focused = activeSeg ? Number(activeSeg.dataset.k) : null;
+    const focusTo = focusTarget(command, idx, count, focused);
+    if (activeSeg && focusTo != null) {
+      const targetSeg = $("ufTimeline").querySelector(`[data-k="${focusTo}"]`);
+      if (targetSeg) {
+        targetSeg.focus({preventScroll: true});
+        targetSeg.scrollIntoView?.({block: "nearest", inline: "nearest"});
+      }
+    }
+    if (to == null) return;
+    step(to, command === "next");
+  }
+
   /* ---------- chrome ---------- */
   function chapters() {
     const out = [];
@@ -1054,6 +1103,8 @@ ${material.trim().slice(0, 12000)}`;
       if (event.button !== 0 && event.pointerType === "mouse") return;
       const seg = event.target.closest?.(".uf-seg");
       if (!seg) return;
+      // On a scrolling timeline a touch drag pans it; a tap still picks the step.
+      if (event.pointerType === "touch" && tl.scrollWidth > tl.clientWidth) return;
       scrubbing = true;
       lastScrubStep = Number(seg.dataset.k);
     });
@@ -1068,13 +1119,6 @@ ${material.trim().slice(0, 12000)}`;
     const endScrub = () => { scrubbing = false; lastScrubStep = -1; };
     window.addEventListener("pointerup", endScrub);
     window.addEventListener("pointercancel", endScrub);
-    tl.addEventListener("keydown", event => {
-      const segs = [...tl.querySelectorAll(".uf-seg")];
-      const pos = segs.indexOf(document.activeElement);
-      if (pos < 0) return;
-      if (event.key === "Home") { event.preventDefault(); segs[0]?.focus(); step(0, false); }
-      else if (event.key === "End") { event.preventDefault(); segs[segs.length - 1]?.focus(); step(segs.length - 1, false); }
-    });
   }
   async function jumpToLayer(layer, source) {
     if (script() !== U.sunlightLesson) return;
@@ -1132,6 +1176,10 @@ ${material.trim().slice(0, 12000)}`;
       if (k === at) b.setAttribute("aria-current", "step");
       else b.removeAttribute("aria-current");
       b.classList.toggle("uf-done", k < at || (k === at && end && !playing && !fresh)); b.classList.toggle("uf-cur", k === at && !(end && !playing && !fresh)); });
+    const timeline = $("ufTimeline"), current = timeline.querySelector('[aria-current="step"]');
+    if (current && timeline.scrollWidth > timeline.clientWidth) {
+      timeline.scrollTo({left: current.offsetLeft - (timeline.clientWidth - current.offsetWidth) / 2, behavior: util.reduced ? "auto" : "smooth"});
+    }
     $("ufPlay").textContent = playing ? "Pause" : (end && !fresh ? "Replay" : "Play");
     $("ufBack").disabled = at === 0; $("ufNext").disabled = end;
     const code = player.dataset.layout === "code", finished = end && !playing && !fresh;
@@ -1147,7 +1195,7 @@ ${material.trim().slice(0, 12000)}`;
       script().shared && code ? (script().mine ? "Imported lesson. Code is read-only." : "Shared lesson. Code is read-only.") :
       fresh ? "Press Play, or pick a step on the timeline." :
       code ? "Paused. Edit the code and press Run" + (sample || desktopAnswers ? ", or ask a question." : ".") :
-        "Paused." + (sample || desktopAnswers ? " Ask a question about this step." : " Step with the arrow keys.");
+        "Paused." + (sample || desktopAnswers ? " Ask a question about this step." : matchMedia("(pointer:coarse)").matches ? " Swipe to change step." : " Step with the arrow keys.");
     showQuestion();
     trackPlace();
   }
@@ -1281,14 +1329,38 @@ ${material.trim().slice(0, 12000)}`;
   $("ufFull").onclick = () => { try { (document.fullscreenElement ? document.exitFullscreen() : player.requestFullscreen()).catch(() => {}); } catch (e) {} };
   document.addEventListener("fullscreenchange", () => { if (editor) setTimeout(() => editor.refresh(), 60); });
   document.addEventListener("keydown", e => {
-    const t = e.target;
     if ($("ufShareDialog").open || $("ufNewDialog").open) return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (t.closest && t.closest("input, textarea, select, [contenteditable], .CodeMirror")) return;
-    if (e.key === " " && !(t.closest && t.closest("button, summary"))) { e.preventDefault(); playing ? pause() : play(); }
-    else if (e.key === "ArrowRight") { e.preventDefault(); step(idx + 1, true); }
-    else if (e.key === "ArrowLeft") { e.preventDefault(); step(idx - 1, false); }
-    else if (e.key === "f" || e.key === "F") $("ufFull").click();
+    const command = keyCommand(e);
+    if (!command) return;
+    e.preventDefault();
+    if (command === "toggle") playing ? pause() : play();
+    else if (command === "full") $("ufFull").click();
+    else navigate(command);
+  });
+
+  /* Swipe the stage or caption: left for the next step, right for the previous one. */
+  const scrollsSideways = node => {
+    for (; node && node !== player; node = node.parentElement) {
+      if (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX)) return true;
+    }
+    return false;
+  };
+  let swipe = null;
+  [$("ufStage"), captionEl.parentElement].forEach(area => {
+    area.addEventListener("touchstart", e => {
+      const t = e.touches[0];
+      // Leave pinches, zoomed panning, the browser's edge-back gesture, code and wide blocks alone.
+      swipe = e.touches.length === 1 && !(window.visualViewport?.scale > 1.01) &&
+        t.clientX > 24 && t.clientX < innerWidth - 24 &&
+        !e.target.closest("input, textarea, select, [contenteditable], .CodeMirror") && !scrollsSideways(e.target) ?
+        {x: t.clientX, y: t.clientY, at: e.timeStamp} : null;
+    }, {passive: true});
+    area.addEventListener("touchend", e => {
+      const t = e.changedTouches[0], from = swipe;
+      swipe = null;
+      if (from) navigate(swipeCommand(t.clientX - from.x, t.clientY - from.y, e.timeStamp - from.at));
+    }, {passive: true});
+    area.addEventListener("touchcancel", () => { swipe = null; }, {passive: true});
   });
 
   /* ---------- scripts written by Claude (multi-tab locked persistence) ---------- */
