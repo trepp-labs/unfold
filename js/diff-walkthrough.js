@@ -1,8 +1,8 @@
 /* Diff walkthrough: parses a unified git diff and turns it into a playable lesson, one step per file.
    Pasted diffs are untrusted, so everything reaches the page through textContent. */
 
-import {analyzeDiff, incompleteFile, reviewBrief} from "./diff-risk.js";
-import {renderReview} from "./export-deck.js";
+import {analyzeDiff, incompleteFile, reviewBrief, studioIdea} from "./diff-risk.js";
+import {renderReview, setupStudio} from "./export-deck.js";
 
 export const DIFF_LIMIT = 256 * 1024;
 const FILE_LIMIT = 200;
@@ -250,11 +250,11 @@ function lessonReview(lesson) {
     .map(action => action?.show).filter(block => block?.type === "diff");
   if (!files.length) return null;
   const risks = analyzeDiff(files);
-  return {count: risks.length, unreadableCount: risks.unreadableCount ?? 0, markdown: reviewBrief(risks)};
+  return {count: risks.length, unreadableCount: risks.unreadableCount ?? 0, markdown: reviewBrief(risks), idea: studioIdea(risks)};
 }
 
 export function install(U) {
-  U.diffReview = {lessonReview, renderReview};
+  U.diffReview = {lessonReview, renderReview, setupStudio};
   const {el, str} = U.util;
   const lineNumber = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 

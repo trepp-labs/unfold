@@ -2,7 +2,9 @@
 /* Phone load gate: 390x844, 1.6 Mbps, 150 ms latency, 4x slower CPU, cold cache.
    node tests/load.mjs                 gates this checkout
    node tests/load.mjs ../base .       interleaves checkouts for a comparison; the last one is gated
-   Needs Playwright where Node can resolve it. RUNS=9 changes the run count. */
+   Blocks on what is exact: bytes, library requests before the lesson shows, page errors and the checks below.
+   Time and request count only advise, because time depends on how busy the machine is. BLOCK_TIME=1 on a quiet
+   machine makes time block too. RUNS=11 changes the run count. Needs Playwright where Node can resolve it. */
 import assert from "node:assert/strict";
 import {readdir, readFile} from "node:fs/promises";
 import {createServer} from "node:http";
@@ -12,7 +14,8 @@ import {fileURLToPath} from "node:url";
 import {gzipSync} from "node:zlib";
 
 const {chromium} = createRequire(import.meta.url)("playwright");
-const TARGET = {lcpMs: 1000, kbBeforeLcp: 110};
+const BLOCK = {kbBeforeLcp: 110, libraryRequestsBeforeLcp: 0, ...(process.env.BLOCK_TIME && {lcpMs: 1000})};
+const ADVISE = {lcpMs: 1000, requestsBeforeLcp: 14};
 const RUNS = Number(process.env.RUNS || 5);
 assert.ok(Number.isInteger(RUNS) && RUNS > 0, "RUNS must be a positive integer");
 const roots = process.argv.length > 2 ? process.argv.slice(2).map(arg => resolve(arg)) : [fileURLToPath(new URL("..", import.meta.url))];
@@ -76,7 +79,12 @@ async function measureLoad(browser, site) {
   const {context, page, cdp, errors} = await phone(browser);
   const started = [], received = [];
   let origin;
-  cdp.on("Network.requestWillBeSent", event => { origin ??= event.timestamp; started.push(event.timestamp); });
+  const libraries = [];
+  cdp.on("Network.requestWillBeSent", event => {
+    origin ??= event.timestamp;
+    started.push(event.timestamp);
+    if (event.request.url.includes("/vendor/")) libraries.push(event.timestamp);
+  });
   // Counted as the bytes arrive, so a file still in flight at LCP counts for what it has used.
   cdp.on("Network.dataReceived", event => received.push([event.timestamp, event.encodedDataLength]));
   await page.goto(site.url, {waitUntil: "load", timeout: 60_000});
@@ -92,6 +100,7 @@ async function measureLoad(browser, site) {
   return {
     lcpMs: Math.round(seen.lcp), fcpMs: Math.round(seen.fcp), startLiveMs: Math.round(seen.live),
     kbBeforeLcp: kb(received.filter(([time]) => before(time))), requestsBeforeLcp: started.filter(before).length,
+    libraryRequestsBeforeLcp: libraries.filter(before).length,
     // The background fetch of both libraries lands here. It is reported, never gated.
     kbAfterLcp: kb(received.filter(([time]) => !before(time))), requestsTotal: started.length,
     cls: Number(seen.cls.toFixed(3)), overflowPx: seen.overflowPx, errors: errors.length,
@@ -172,6 +181,45 @@ const CHECKS = {
     const want = await page.evaluate(() => window.Unfold.demos[0].beats[0].do.find(action => action.edit).edit.to);
     assert.ok(caught.length < want.length, "The takeover came after the typing, so this check proved nothing");
     await page.waitForFunction(text => document.querySelector(".CodeMirror").CodeMirror.getValue() === text, want, {timeout: 8000});
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "a button pressed before the engine is ready still works"(browser, url) {
+    for (const [button, worked] of [
+      ["#ufShare", () => document.getElementById("ufShareDialog").open],
+      ["#ufNewQuestion", () => document.getElementById("ufNewDialog").open],
+      ["#ufVoice", () => document.getElementById("ufVoice").getAttribute("aria-pressed") === "true"],
+      ["#ufNext", () => document.getElementById("ufCount").textContent.startsWith("2 /")],
+      ["#ufAskJump", () => document.activeElement.id === "ufQ"],
+      ["#ufBigPlay", () => document.getElementById("ufPlay").textContent === "Pause"],
+    ]) {
+      const {context, page, errors} = await desk(browser);
+      let release;
+      const held = new Promise(go => { release = go; });
+      await page.route("**/js/engine.js", async route => { await held; await route.continue(); });
+      await page.goto(url, {waitUntil: "commit"});
+      await page.waitForSelector("#ufPlayer.uf-fresh[data-cart]");   // the first thing a viewer can see to press
+      await page.evaluate(selector => document.querySelector(selector).click(), button);
+      assert.equal(await page.evaluate(() => !!window.Unfold?.engine), false);
+      release();
+      await page.waitForFunction(worked, null, {timeout: 8000}).catch(() => assert.fail(button + " lost its press"));
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  },
+  async "the lesson plays, and the editor arrives, when lazy.js is the last file in"(browser, url) {
+    const {context, page, errors} = await desk(browser);
+    let release;
+    const held = new Promise(go => { release = go; });
+    await page.route("**/js/lazy.js", async route => { await held; await route.continue(); });
+    await page.goto(url, {waitUntil: "commit"});
+    await ready(page);
+    assert.equal(await page.locator("#ufTabs button").count(), 6);
+    release();
+    await page.waitForFunction(() => window.Unfold.lazy?.codemirror.now);
+    assert.equal(await page.locator("#ufTabs button").count(), 6);
+    await page.locator("#ufNext").click();
+    await page.waitForSelector(".CodeMirror-line .cm-keyword");
     assert.deepEqual(errors, []);
     await context.close();
   },
@@ -279,14 +327,17 @@ try {
     const runs = loads[i].map((load, run) => ({...load, ...taps[i][run], errors: load.errors + taps[i][run].errors}));
     const mid = Object.fromEntries(Object.keys(runs[0]).map(key => [key, median(runs.map(run => run[key]))]));
     mid.errors = runs.reduce((sum, run) => sum + run.errors, 0);
-    return {root: site.root, runs: RUNS, median: mid, lcpMs: runs.map(run => run.lcpMs).sort((a, b) => a - b)};
+    return {root: site.root, runs: RUNS, median: mid, lcpMs: runs.map(run => run.lcpMs)};
   });
   for (const report of reports) console.log(JSON.stringify(report));
   const {median: got} = reports.at(-1);
-  for (const [key, limit] of Object.entries(TARGET)) {
+  for (const [key, limit] of Object.entries(BLOCK)) {
     if (got[key] > limit) failures.push(`${key} is ${got[key]}, over the ${limit} limit`);
   }
-  console.log(`note: ${got.requestsBeforeLcp} requests start before LCP (advice only)`);
+  for (const [key, limit] of Object.entries(ADVISE)) {
+    if (got[key] > limit) console.log(`ADVICE ${key} is ${got[key]}, over the ${limit} target`);
+  }
+  if (reports.length > 1) console.log(`LCP is ${(got.lcpMs / reports[0].median.lcpMs * 100).toFixed(0)}% of the first checkout's, same machine and session`);
   if (got.overflowPx > 0) failures.push(`the page overflows sideways by ${got.overflowPx}px`);
   if (got.errors) failures.push(`${got.errors} page errors`);
   // Timing is done, so these can share the machine.
