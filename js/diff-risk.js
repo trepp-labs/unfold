@@ -24,6 +24,10 @@ function securityCheck(paths, hunks) {
   }
 }
 
+export function incompleteFile(file) {
+  return file.unreadable || file.cut || file.truncated || /cut short|cannot read/i.test(file.note);
+}
+
 // Accept both parseDiff steps and the equivalent path/additions/deletions representation.
 export function analyzeDiff(files) {
   const pathOf = file => file.file ?? file.path;
@@ -44,14 +48,25 @@ export function analyzeDiff(files) {
       untested.push({path: code, label: "Code without matching tests", check: "Which regression test fails with this change reverted and passes with it applied?"});
     }
   }
-  return [...lockedFiles, ...security, ...churn, ...untested];
+  const risks = [...lockedFiles, ...security, ...churn, ...untested];
+  const unreadableCount = files.filter(incompleteFile).length;
+  if (unreadableCount) risks.unreadableCount = unreadableCount;
+  return risks;
 }
 
 export function reviewBrief(risks) {
   // Git permits control characters and Markdown delimiters in a filename.
   const anchor = path => "` " + path.replace(/[\x00-\x1f\x7f\u2028\u2029`]/g, c => encodeURIComponent(c)) + " `";
   const lines = ["## Failure-Check & Review Brief", ""];
-  if (!risks.length) return [...lines, "No risk signals detected."].join("\n");
+  const {unreadableCount} = risks;
+  if (unreadableCount) {
+    const files = unreadableCount === 1 ? "1 file" : `${unreadableCount} files`;
+    lines.push(`${files} could not be read in full. Missing lines were not checked.`);
+    if (risks.length) lines.push("");
+  } else if (!risks.length) {
+    lines.push("No risk signals detected.");
+  }
+  if (!risks.length) return lines.join("\n");
   const top = risks.slice(0, 8);
   if (risks.length > top.length) lines.push(`Showing ${top.length} of ${risks.length} signals.`);
   lines.push("Name the check that would prove this failed:");

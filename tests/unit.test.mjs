@@ -1100,6 +1100,34 @@ test("security checks scan paths and edits, excluding context, sections and priv
   assert.match(reviewBrief(analyzeDiff([{path: "auth.js"}])), /expired credential/);
 });
 
+test("combined diffs warn about missing coverage without exposing patch text", () => {
+  const U = createUnfoldVm();
+  install(U);
+  const steps = parseDiff("diff --cc app.py\n--- a/app.py\n+++ b/app.py\n@@@ -1 -1 +1 @@@ PRIVATE_SECTION\n++PRIVATE_LINE");
+  const lesson = U.generation.cleanScript(diffToLesson(steps));
+  const review = U.diffReview.lessonReview(lesson);
+  assert.equal(review.count, 0);
+  assert.equal(review.unreadableCount, 1);
+  assert.match(review.markdown, /1 file could not be read in full. Missing lines were not checked/);
+  assert.doesNotMatch(review.markdown, /No risk signals detected/);
+  assert.equal(reviewBrief(analyzeDiff(steps)), review.markdown);
+  assert.doesNotMatch(JSON.stringify(review) + U.generation.questionContext(lesson, 1, review.markdown), /PRIVATE_/);
+
+  const elements = {};
+  const host = {replaceChildren() {}, append() {}};
+  const document = {createElement(tag) { return elements[tag] = {append() {}, setAttribute() {}}; }};
+  vm.runInNewContext(`(${U.diffReview.renderReview})(host, review)`, {document, host, review});
+  assert.match(elements.summary.textContent, /Partial scan/);
+  assert.doesNotMatch(elements.summary.textContent, /No signals/);
+  assert.ok(U.share.standaloneHtml(lesson).includes(JSON.stringify(review).replaceAll("&", "\\u0026")));
+
+  const cut = parseDiff("--- a/src/main.js\n+++ b/src/main.js\n@@ -1,2 +1,2 @@\n PRIVATE_CONTEXT");
+  const mixed = reviewBrief(analyzeDiff([...steps, ...cut]));
+  assert.match(mixed, /2 files could not be read in full/);
+  assert.match(mixed, /Code without matching tests/);
+  assert.doesNotMatch(mixed, /PRIVATE_/);
+});
+
 test("review brief is deterministic, file-anchored and private across ask and offline export", () => {
   const U = createUnfoldVm();
   install(U);

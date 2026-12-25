@@ -21,7 +21,11 @@ export function renderReview(host, review) {
   details.className = "uf-review";
   const summary = document.createElement("summary");
   const count = review.count === 1 ? "1 signal" : review.count + " signals";
-  summary.textContent = "Risk & Failure Checks · " + (review.count ? count : "No signals");
+  const labels = ["Risk & Failure Checks"];
+  if (review.count) labels.push(count);
+  if (review.unreadableCount) labels.push("Partial scan");
+  else if (!review.count) labels.push("No signals");
+  summary.textContent = labels.join(" · ");
   const copy = document.createElement("button");
   copy.type = "button";
   copy.className = "uf-btn btn";
