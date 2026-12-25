@@ -1,3 +1,4 @@
+import './diff-walkthrough.test.mjs';
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import fs from "node:fs";
