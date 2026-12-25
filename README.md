@@ -57,6 +57,12 @@ python3 -m http.server 8000
 
 Turning brand-new questions into full lessons needs desktop Unfold running on the same machine. The public site plays and shares lessons.
 
+### Start a fix from a diff
+
+Run `node serve.mjs` with Node 22 or newer and open `http://127.0.0.1:8000`. Paste a diff, expand **Risk & Failure Checks**, then choose **Start Fix in Trepp Studio**. This starts work in your local Studio on port 7700. The brief includes up to eight prioritized signals, file paths and failure checks. It omits patch lines and withholds paths that look like credentials.
+
+With a plain static server on localhost or 127.0.0.1, the button copies a curl command to run in Terminal. You can also open Studio and paste the brief if the idea field is empty. Hosted pages and offline decks offer **Copy Trepp Studio Brief**.
+
 ## Built with
 
 Plain HTML, CSS and JavaScript, with [CodeMirror](https://codemirror.net/) for the editor, [KaTeX](https://katex.org/) for maths, and a QR code library for sharing. Their licenses are in [`vendor-licenses/`](vendor-licenses/).

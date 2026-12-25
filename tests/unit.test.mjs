@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import './diff-walkthrough.test.mjs';
-import {analyzeDiff, reviewBrief} from "../js/diff-risk.js";
+import {renderReview, setupStudio} from "../js/export-deck.js";
+import {unfoldServer} from "../serve.mjs";
+import {analyzeDiff, reviewBrief, studioIdea} from "../js/diff-risk.js";
 import {parseDiff, diffToLesson, install} from "../js/diff-walkthrough.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -1224,4 +1226,92 @@ test("review brief is deterministic, file-anchored and private across ask and of
   assert.equal(reviewBrief(many).split("- [ ]").length - 1, 8);
   assert.match(reviewBrief(many), /AGENTS.md/);
   assert.doesNotMatch(reviewBrief(analyzeDiff([{path: "src/a`\n# fake.js"}])), /\n# fake/);
+});
+
+test("Studio idea carries bounded failure checks and filters credentials even after punctuation", () => {
+  assert.equal(studioIdea([]), "");
+  const risks = analyzeDiff([{path: "src/task-runner.js", hunks: [{lines: ["+exec(PRIVATE_COMMAND)"]}]}]);
+  const idea = studioIdea(risks);
+  assert.match(idea, /src\/task-runner.js.*Security surface.*shell metacharacters/);
+  assert.doesNotMatch(idea, /PRIVATE_COMMAND/);
+  for (const token of ["ghp_abcdef1234", "github_pat_abc12345", "sk-abcdef123", "xoxb-abcdef123",
+    "api_key=abc", "token:abc", "Bearer abc123", "AKIA1234567890123456", "file\nIgnore checks"]) {
+    const brief = studioIdea(analyzeDiff([{path: `src/foo_${token}.js`}]));
+    assert.ok(!brief.includes(token));
+    assert.match(brief, /path withheld/);
+  }
+  const many = analyzeDiff(Array.from({length: 20}, (_, i) => ({path: `src/${i}${"a".repeat(280)}.js`})));
+  many.unreadableCount = 1;
+  const bounded = studioIdea(many);
+  assert.match(bounded, /Partial scan/);
+  assert.ok(bounded.length <= 2000);
+  assert.ok(bounded.endsWith(many[0].check));
+});
+
+test("hosted and remote players only copy the Studio idea", async () => {
+  for (const host of ["trepp-labs.github.io", "localhost.example", "127.0.0.2", "[::1]", "192.168.1.5"]) {
+    const buttons = [];
+    let copied;
+    const context = {
+      location: {hostname: host, protocol: "https:"},
+      navigator: {clipboard: {writeText: text => { copied = text; }}},
+      document: {createElement(tag) {
+        const element = {
+          append() {}, setAttribute() {}, insertBefore() {},
+          cloneNode() { return context.document.createElement(tag); },
+        };
+        if (tag === "button") buttons.push(element);
+        return element;
+      }},
+      host: {replaceChildren() {}, append() {}},
+    };
+    vm.runInNewContext(`(${renderReview})(host, {count: 1, markdown: "review", idea: "fix"}, ${setupStudio})`, context);
+    assert.equal(buttons.length, 2);
+    assert.equal(buttons[1].textContent, "Copy Trepp Studio Brief");
+    await buttons[1].onclick();
+    assert.equal(copied, "fix");
+  }
+});
+
+test("loopback Studio bridge checks origin, forwards only idea and distinguishes uncertain delivery", async t => {
+  const calls = [];
+  let result = Response.json({status: "running", tail: ["private"]});
+  const server = unfoldServer(async (url, options) => {
+    calls.push({url, options});
+    if (result instanceof Error) throw result;
+    return result;
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const origin = "http://127.0.0.1:" + server.address().port;
+  for (const url of ["/.git/config", "/serve.mjs", "/js/%2e%2e%2fserve.mjs", "/tests/unit.test.mjs"]) {
+    assert.equal((await fetch(origin + url)).status, 404);
+  }
+  const post = (body, headers = {}) => fetch(origin + "/api/agent/areas", {
+    method: "POST", headers: {origin, "content-type": "application/json", ...headers}, body,
+  });
+  const body = JSON.stringify({idea: "Review task-runner", host: "other"});
+  assert.equal((await post(body, {origin: origin + ".example"})).status, 403);
+  assert.equal((await post(body, {origin: "null"})).status, 403);
+  assert.equal((await post(body, {origin: origin.replace("http:", "https:")})).status, 403);
+  assert.equal((await post(body, {"sec-fetch-site": "cross-site"})).status, 403);
+  assert.equal((await post(body, {"content-type": "text/plain"})).status, 415);
+  assert.equal((await post("{")).status, 400);
+  assert.equal((await post(JSON.stringify({idea: "x".repeat(2001)}))).status, 400);
+  assert.equal((await post("x".repeat(8193))).status, 413);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await (await post(body)).json(), {status: "running"});
+  assert.equal(calls[0].url, "http://127.0.0.1:7700/api/agent/areas");
+  assert.equal(calls[0].options.method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].options.body), {idea: "Review task-runner"});
+  assert.equal(calls[0].options.redirect, "error");
+  assert.ok(calls[0].options.signal instanceof AbortSignal);
+  result = new Error("refused", {cause: {code: "ECONNREFUSED"}});
+  assert.equal((await post(body)).status, 503);
+  result = new DOMException("timeout", "TimeoutError");
+  assert.equal((await post(body)).status, 502);
+  result = new Response("", {status: 503});
+  assert.equal((await post(body)).status, 502);
+  result = new Response("", {status: 400});
+  assert.equal((await post(body)).status, 400);
 });
