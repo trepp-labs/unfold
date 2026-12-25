@@ -53,6 +53,8 @@
 <script defer src="js/studio.js"></script>
 <script defer src="js/new-question.js"></script>
 <script defer src="js/demo-star.js"></script>
+<script type="module" src="js/diff-walkthrough.js"></script>
+<script type="module" src="js/export-deck.js"></script>
 <script defer src="js/engine.js"></script>
 </head>
 <body>
@@ -119,6 +121,19 @@
     <p id="ufNewAnswer" role="status" aria-atomic="true"></p>
     <p class="uf-share-note" id="ufNewWait" hidden></p>
   </dialog>
+  <dialog class="uf-share" id="ufDiffDialog" aria-labelledby="ufDiffTitle">
+    <form method="dialog" class="uf-share-header"><h2 id="ufDiffTitle">Diff Walkthrough</h2><button class="uf-btn">Close</button></form>
+    <form class="uf-new-step" id="ufDiffForm" novalidate>
+      <label for="ufDiffText">Paste a git diff</label>
+      <textarea id="ufDiffText" rows="9" spellcheck="false" autocapitalize="off" placeholder="diff --git a/src/app.js b/src/app.js" aria-invalid="false" aria-describedby="ufDiffStatus"></textarea>
+      <p class="uf-share-status" id="ufDiffStatus" role="status" aria-atomic="true"></p>
+      <div class="uf-new-actions">
+        <button class="uf-btn uf-primary" id="ufDiffCreate" type="submit">Create walkthrough</button>
+        <button class="uf-btn" id="ufDiffSample" type="button">Try Diff Mode</button>
+      </div>
+      <p class="uf-share-note">Each file becomes one step. The diff stays in this browser unless you share it.</p>
+    </form>
+  </dialog>
   <nav class="uf-tabs" id="ufTabs" aria-label="Choose an explainer"></nav>
   <p class="uf-share-note" id="ufLinkError" role="status" hidden></p>
   <p class="uf-share-note uf-save-notice" id="ufSaveNotice" role="status" aria-live="polite" hidden></p>
@@ -166,6 +181,8 @@
       <button class="uf-btn uf-icon" id="ufFull" type="button" aria-label="Full screen">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
       </button>
+      <button class="uf-btn" id="ufDiff" type="button" aria-haspopup="dialog">Diff Walkthrough</button>
+      <button class="uf-btn" id="ufExportHtml" type="button">Export HTML</button>
     </div>
 
     <details class="uf-checkpoint uf-prediction" id="ufSunlightPrediction" hidden>

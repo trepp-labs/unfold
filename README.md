@@ -30,6 +30,8 @@
 - **Ask about the step you're on.** Write a question on any step. It's saved in your browser.
 - **Pick a look.** Three themes: Original, Oxblood steel and Blueprint.
 - **Share a lesson.** A link or a QR code opens the same lesson on another device.
+- **Walk through a diff.** Paste any `git diff` to step through it file by file, with narration.
+- **Export to HTML.** Save the open lesson as one file that plays offline.
 
 ## Try the six demo lessons
 
