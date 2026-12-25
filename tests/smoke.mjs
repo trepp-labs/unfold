@@ -262,6 +262,19 @@ async function launchChrome() {
   return cdp;
 }
 
+// A valid import closes the dialog after saving and loading the lesson.
+// A background tab can defer the close event until it renders again.
+const importAndWait = `await new Promise(resolve => {
+  const dialog = document.getElementById("ufNewDialog");
+  const observer = new MutationObserver(() => {
+    if (dialog.open) return;
+    observer.disconnect();
+    resolve();
+  });
+  observer.observe(dialog, {attributes: true, attributeFilter: ["open"]});
+  document.getElementById("ufImportPlay").click();
+});`;
+
 async function run() {
   const started = Date.now();
   const { server, baseUrl, probeHits } = await startServer();
@@ -503,8 +516,7 @@ async function run() {
         ]
       };
       document.getElementById("ufNewImport").value = JSON.stringify(validLesson);
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 150));
+      ${importAndWait}
       const dialogClosed = !document.getElementById("ufNewDialog").open;
       const title = document.getElementById("ufTitle").textContent;
       const count = document.getElementById("ufCount").textContent;
@@ -589,11 +601,6 @@ async function run() {
       await new Promise(r => setTimeout(r, 40));
       const boardlessStatus = document.getElementById("ufImportStatus").textContent;
 
-      const importAndWait = () => new Promise(resolve => {
-        document.getElementById("ufNewDialog").addEventListener("close", () => resolve(), {once: true});
-        document.getElementById("ufImportPlay").click();
-      });
-
       // Non-primitive {toString: null} fields do not crash or render [object Object]
       document.getElementById("ufNewImport").value = JSON.stringify({
         title: { toString: null },
@@ -604,7 +611,7 @@ async function run() {
           { say: "Three", do: [{ show: { type: "callout", text: "Done" } }] }
         ]
       });
-      await importAndWait();
+      ${importAndWait}
       const toxicTitle = document.getElementById("ufTitle").textContent;
 
       // Hostile beat-0 run + delete self.fetch bypass
@@ -627,7 +634,7 @@ async function run() {
         ]
       };
       document.getElementById("ufNewImport").value = JSON.stringify(hostile);
-      await importAndWait();
+      ${importAndWait}
       const consoleBeforeManualRun = document.querySelector(".uf-ed-out")?.textContent || "";
       const savedMine = JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]");
       const anyPersistedRun = savedMine.some(s => (s.beats || []).some(b => (b.do || []).some(a => a.run != null)));
@@ -809,8 +816,7 @@ async function run() {
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { copied = t; } } });
         document.getElementById("ufNewQuestion").click();
         document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(roundTripLesson))};
-        document.getElementById("ufImportPlay").click();
-        await new Promise(r => setTimeout(r, 200));
+        ${importAndWait}
         await window.Unfold.engine.step(${at - 1}, false);
         document.getElementById("ufShare").click();
         await new Promise(r => setTimeout(r, 200));
@@ -954,8 +960,7 @@ async function run() {
       await cdp.evaluate(`(async () => {
         document.getElementById("ufNewQuestion").click();
         document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(lessonA))};
-        document.getElementById("ufImportPlay").click();
-        await new Promise(r => setTimeout(r, 200));
+        ${importAndWait}
       })()`);
 
       // Tab B must receive "Made in tab A" via storage event without interrupting active lesson, step, or focus
@@ -976,8 +981,7 @@ async function run() {
       await tabB.evaluate(`(async () => {
         document.getElementById("ufNewQuestion").click();
         document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(lessonB))};
-        document.getElementById("ufImportPlay").click();
-        await new Promise(r => setTimeout(r, 200));
+        ${importAndWait}
       })()`);
 
       await cdp.evaluate(`new Promise(r => setTimeout(r, 150))`);
@@ -1068,8 +1072,7 @@ async function run() {
         };
         document.getElementById("ufNewQuestion").click();
         document.getElementById("ufNewImport").value = JSON.stringify(sessionLesson);
-        document.getElementById("ufImportPlay").click();
-        await new Promise(r => setTimeout(r, 200));
+        ${importAndWait}
         const notice = document.getElementById("ufSaveNotice");
         return {
           title: document.getElementById("ufTitle").textContent,
@@ -1138,8 +1141,7 @@ async function run() {
       const mdBadge = badge?.textContent || "";
       const mdPreviewText = preview?.textContent || "";
 
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 200));
+      ${importAndWait}
       const importedTitle = document.getElementById("ufTitle").textContent;
       const importedCount = document.getElementById("ufCount").textContent;
       const dialogClosed = !document.getElementById("ufNewDialog").open;
@@ -1250,8 +1252,7 @@ async function run() {
       };
       document.getElementById("ufNewQuestion").click();
       document.getElementById("ufNewImport").value = JSON.stringify(xssLesson);
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 200));
+      ${importAndWait}
 
       const blobs = [];
       const origCreate = URL.createObjectURL;
