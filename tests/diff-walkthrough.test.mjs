@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { parseDiff, diffToLesson, install, SAMPLE_DIFF } from "../js/diff-walkthrough.js";
+import { parseDiff, diffToLesson, install, DIFF_LIMIT, SAMPLE_DIFF } from "../js/diff-walkthrough.js";
 import { exportDeck } from "../js/export-deck.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -169,4 +169,52 @@ test("a hostile multi-hunk diff exports as one self-contained file with no break
 
   const notes = U.share.markdown(U.share.notes(lesson));
   assert.ok(notes.includes("@@ -10,1 +11,2 @@\n tail\n"), "Markdown notes include the hunks");
+});
+
+test("a question about a diff sends file names and counts, never the diff's lines", () => {
+  const U = createUnfold();
+  const text = [
+    "diff --git a/src/auth.js b/src/auth.js", "--- a/src/auth.js", "+++ b/src/auth.js",
+    "@@ -1,2 +1,2 @@ function SECRET_SECTION() {", " SECRET_CONTEXT", "-SECRET_REMOVED", "+SECRET_ADDED", "",
+  ].join("\n");
+  const lesson = U.generation.cleanScript(diffToLesson(parseDiff(text)));
+  const mixed = { ...plain(lesson), kind: "Idea" };
+  // The stage text is what the page shows, so it holds every line of the diff.
+  for (const deck of [lesson, mixed]) {
+    for (let step = 0; step < deck.beats.length; step++) {
+      const context = U.generation.questionContext(deck, step, text);
+      assert.doesNotMatch(context, /SECRET/, `Step ${step + 1} leaks the diff`);
+      assert.match(context, /src\/auth\.js \(modified, \+1 −1\)/);
+    }
+  }
+  const other = { kind: "Idea", title: "T", beats: [{ say: "x", do: [] }] };
+  assert.match(U.generation.questionContext(other, 0, "Board text"), /Stage:\nBoard text$/, "Other lessons still send their stage");
+
+  const engine = fs.readFileSync(path.join(ROOT, "js/engine.js"), "utf8");
+  assert.deepEqual(engine.match(/.*board\.innerText.*/g).map(line => line.trim()),
+    ["const context = questionContext(script(), idx, board.innerText.slice(0, 2500) + code);"], "The stage only leaves through questionContext");
+});
+
+test("Studio re-imports the formatted JSON of any diff the dialog accepts", () => {
+  const U = createUnfold();
+  const roundTrip = text => {
+    const lesson = U.generation.cleanScript(diffToLesson(parseDiff(text)));
+    const json = JSON.stringify(U.share.sanitizeForExport(lesson), null, 2) + "\n";
+    assert.ok(Buffer.byteLength(json) <= U.studio.IMPORT_LIMIT, `${Buffer.byteLength(json)} bytes is over the upload limit`);
+    const result = U.studio.inspectInput(json);
+    assert.equal(result.ok, true, result.issues[0]);
+    assert.deepEqual(plain(diffBlocks(result.lesson)), plain(diffBlocks(lesson)));
+    return json.length;
+  };
+  const diff = (line, size) => {
+    const count = Math.floor((size - 200) / (line.length + 1));
+    return `diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n@@ -1,${count} +1,${count} @@\n` + (line + "\n").repeat(count);
+  };
+  const typical = diff(' const total = "price" * 2;', 140 * 1024 + 200);
+  assert.ok(typical.length >= 140 * 1024 && typical.length <= DIFF_LIMIT);
+  assert.ok(roundTrip(typical) > 128 * 1024);
+  // The largest exports: blank context lines with their space stripped, one-character lines, and escaped or multi-byte text.
+  for (const line of ["", "+", " 字", " " + "\u0001".repeat(80)]) roundTrip(diff(line, DIFF_LIMIT));
+
+  assert.equal(U.studio.inspectInput("{" + " ".repeat(U.studio.IMPORT_LIMIT) + "}").mode, "oversize");
 });

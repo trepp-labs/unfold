@@ -4,7 +4,10 @@
   const U = window.Unfold;
   if (!U) return;
 
-  const IMPORT_LIMIT = 128 * 1024;
+  // The Diff dialog takes 256 KB (DIFF_LIMIT), and indented lesson JSON spends at most 24 characters on each
+  // of those, so any deck it makes can be exported and imported again.
+  const IMPORT_LIMIT = 24 * 256 * 1024;
+  const MARKDOWN_LIMIT = 128 * 1024;
   const CODE_LANG_MAP = {
     js: "javascript",
     jsx: "javascript",
@@ -478,19 +481,20 @@
     if (!raw) {
       return { ok: false, mode: "empty", repaired: false, lesson: null, summary: null, issues: [], warnings: [] };
     }
-    if (raw.length > IMPORT_LIMIT) {
+    const isJson = raw.length <= IMPORT_LIMIT && looksLikeJson(raw);
+    if (!isJson && raw.length > MARKDOWN_LIMIT) {
       return {
         ok: false,
         mode: "oversize",
         repaired: false,
         lesson: null,
         summary: null,
-        issues: ["That lesson is too large to import (limit is 128 KB). Trim extra beats or code and try again."],
+        issues: ["That lesson is too large to import (limit is 6 MB for JSON, 128 KB for Markdown). Trim extra beats or code and try again."],
         warnings: [],
       };
     }
 
-    if (looksLikeJson(raw)) {
+    if (isJson) {
       const parsed = parseJsonWithRepair(raw);
       if (parsed.error) {
         return {
