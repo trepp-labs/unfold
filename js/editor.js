@@ -133,7 +133,9 @@
     /* Same metrics as the CodeMirror theme in editor.css, so nothing moves when it takes over. */
     Object.assign(plain.style, {height: "100%", overflow: "auto", padding: "10px 0", boxSizing: "border-box",
       background: "linear-gradient(90deg, transparent 47px, var(--rule) 47px 48px, transparent 48px)",
-      font: "14px/1.6 var(--mono)", fontVariantLigatures: "none", fontFeatureSettings: '"liga" 0, "calt" 0'});
+      font: "14px/1.6 var(--mono)", fontVariantLigatures: "none", fontFeatureSettings: '"liga" 0, "calt" 0', tabSize: "2"});
+    // As over CodeMirror, a swipe here scrolls or selects code; it never changes the step.
+    plain.addEventListener("touchstart", e => e.stopPropagation(), {passive: true});
     code.append(plain);
 
     function drawPlain() {
@@ -519,6 +521,7 @@
           editable = on;
           cm?.setOption("readOnly", on ? false : "nocursor");
           if (on) cm?.clearHistory(); else setActive(null);
+          if (on && draft) need();
         }
         showLive();
         showRun();

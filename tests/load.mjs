@@ -77,7 +77,8 @@ async function measureLoad(browser, site) {
   const started = [], received = [];
   let origin;
   cdp.on("Network.requestWillBeSent", event => { origin ??= event.timestamp; started.push(event.timestamp); });
-  cdp.on("Network.loadingFinished", event => received.push([event.timestamp, event.encodedDataLength]));
+  // Counted as the bytes arrive, so a file still in flight at LCP counts for what it has used.
+  cdp.on("Network.dataReceived", event => received.push([event.timestamp, event.encodedDataLength]));
   await page.goto(site.url, {waitUntil: "load", timeout: 60_000});
   await page.waitForTimeout(1500);
   const seen = await page.evaluate(() => ({
@@ -90,9 +91,9 @@ async function measureLoad(browser, site) {
   const kb = list => Math.round(list.reduce((sum, [, bytes]) => sum + bytes, 0) / 1024);
   return {
     lcpMs: Math.round(seen.lcp), fcpMs: Math.round(seen.fcp), startLiveMs: Math.round(seen.live),
-    // A transfer still in flight at LCP is not in the KB, but its request is in the count.
     kbBeforeLcp: kb(received.filter(([time]) => before(time))), requestsBeforeLcp: started.filter(before).length,
-    kbTotal: kb(received), requestsTotal: started.length,
+    // The background fetch of both libraries lands here. It is reported, never gated.
+    kbAfterLcp: kb(received.filter(([time]) => !before(time))), requestsTotal: started.length,
     cls: Number(seen.cls.toFixed(3)), overflowPx: seen.overflowPx, errors: errors.length,
   };
 }
@@ -172,6 +173,41 @@ const CHECKS = {
     assert.ok(caught.length < want.length, "The takeover came after the typing, so this check proved nothing");
     await page.waitForFunction(text => document.querySelector(".CodeMirror").CodeMirror.getValue() === text, want, {timeout: 8000});
     assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "marked lines survive the takeover, and a failed CodeMirror is tried again"(browser, url) {
+    const {context, page} = await desk(browser);
+    let blocked = true;
+    await page.route(VENDOR, route => blocked ? route.abort() : route.continue());
+    await page.goto(url + "?lesson=1&step=4");
+    await page.waitForSelector(".uf-ed-plain .uf-ed-mark");
+    const marked = () => page.evaluate(() => [...document.querySelectorAll(".uf-ed-plain > div, .CodeMirror-code > div")]
+      .flatMap((line, i) => line.matches(".uf-ed-mark") || line.querySelector(".uf-ed-mark") ? [i] : []));
+    const before = await marked();
+    blocked = false;
+    await page.evaluate(() => window.Unfold.engine.step(3, false));
+    await page.waitForSelector(".CodeMirror .uf-ed-mark");
+    assert.deepEqual(await marked(), before);
+    await context.close();
+  },
+  async "one missing language file leaves the editor usable"(browser, url) {
+    const {context, page} = await desk(browser);
+    await page.route("**/mode/clike.js", route => route.abort());
+    await page.goto(url + "?lesson=1&step=9");
+    await page.waitForSelector(".CodeMirror-line .cm-keyword");
+    assert.equal(await page.locator(".uf-ed-chip").innerText(), "YOUR SANDBOX");
+    await context.close();
+  },
+  async "maths shows as TeX while KaTeX stalls, then is typeset"(browser, url) {
+    const {context, page} = await desk(browser);
+    let release;
+    const held = new Promise(go => { release = go; });
+    await page.route("**/katex.min.js", async route => { await held; await route.continue(); });
+    await page.goto(url + "?lesson=2&step=4", {waitUntil: "commit"});
+    await page.waitForFunction(() => /x/.test(document.querySelector(".uf-math-raw")?.innerText));
+    release();
+    await page.waitForSelector(".uf-math .katex");
+    assert.equal(await page.locator(".uf-math-raw").count(), 0);
     await context.close();
   },
   async "with both libraries blocked, code runs and maths stays readable"(browser, url) {

@@ -18,7 +18,8 @@
     });
   }
   /* {now, load}: now is the library once all of it is in, else null. load() fetches it, once.
-     Scripts download together and run in order. A failed load is forgotten, so the next step that needs it tries again. */
+     Scripts download together and run in order. Only the first script is essential: without a mode, that language is
+     uncoloured. If it fails, the load is forgotten, so the next step that needs it tries again. */
   function library(name, style, scripts) {
     let pending = null;
     const lib = {
@@ -26,8 +27,8 @@
       load() {
         if (pending) return pending;
         pending = Promise.all([
-          add("link", {rel: "stylesheet", href: style}),
-          ...scripts.map(src => add("script", {src, async: false}))
+          add("link", {rel: "stylesheet", href: style}).catch(() => {}),
+          ...scripts.map((src, i) => i ? add("script", {src, async: false}).catch(() => {}) : add("script", {src, async: false}))
         ]).then(() => lib.now = window[name]);
         pending.catch(() => { pending = null; });
         return pending;

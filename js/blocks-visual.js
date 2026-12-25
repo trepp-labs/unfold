@@ -198,14 +198,17 @@
     const row = el("div", "uf-math-line");
     row.style.setProperty("--i", i);
     const body = el("div", "uf-math-tex");
+    let slow = 0;
     const raw = () => {
-      body.style.minHeight = "";
+      clearTimeout(slow);
       body.textContent = tex;
       body.classList.add("uf-math-raw");
     };
     withLibrary("katex", katex => {
-      /* An empty line of about the final height, so little moves when KaTeX draws it. */
-      if (!katex) { body.style.minHeight = "1.95em"; return; }
+      /* A line of about the final height, so little moves when KaTeX draws it. If KaTeX is slow, the TeX itself shows. */
+      if (!katex) { body.style.minHeight = "1.95em"; slow = setTimeout(raw, 800); return; }
+      clearTimeout(slow);
+      body.classList.remove("uf-math-raw");
       try {
         katex.render(tex, body, {displayMode: true, throwOnError: false, trust: false, strict: "ignore", maxSize: 20, errorColor: "var(--bad)"});
         body.style.minHeight = "";
