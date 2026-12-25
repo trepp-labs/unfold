@@ -25,3 +25,35 @@
 /* Inset where the timeline would clip an outer ring. */
 .uf-player :is(.uf-chap-name,.uf-seg):focus-visible{outline-offset:-3px}
 .uf-seg:focus-visible::before{outline:none}
+/* ---------- diff walkthrough ---------- */
+.uf-b-diff{flex:none;overflow:hidden;font-size:14px}
+.uf-player[data-layout="board"] .uf-board > .uf-b-diff{zoom:1}
+.uf-diff-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:12px 14px}
+.uf-diff-path{flex:1 1 200px;min-width:0;font-family:var(--mono);overflow-wrap:anywhere}
+.uf-diff-plus,.uf-diff-minus{font:600 13px/1.4 var(--mono)}
+.uf-diff-plus,.uf-diff-add .uf-diff-sign{color:var(--good)}
+.uf-diff-minus,.uf-diff-del .uf-diff-sign{color:var(--bad)}
+.uf-diff-note{margin:0;padding:0 14px 12px;color:var(--soft)}
+/* No ligatures: a diff shows the characters that were typed. */
+.uf-diff-hunk{font:400 13px/1.65 var(--mono);font-variant-ligatures:none;tab-size:2}
+.uf-diff-at{padding:4px 14px;background:var(--panel-2);color:var(--soft);overflow-wrap:anywhere}
+/* Long lines wrap, so reading a diff never needs sideways scrolling and swipes still change step. */
+.uf-diff-line{display:grid;grid-template-columns:4ch 4ch 1ch minmax(0,1fr);gap:0 8px;padding:0 12px 0 6px}
+.uf-diff-no{color:var(--soft);text-align:right;font-variant-numeric:tabular-nums;user-select:none}
+.uf-diff-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.uf-diff-add{background:color-mix(in srgb,var(--good) 12%,var(--panel))}
+.uf-diff-del{background:color-mix(in srgb,var(--bad) 14%,var(--panel))}
+.uf-diff-meta{color:var(--soft)}
+/* One chapter per file: a long diff scrolls inside the timeline, which would clip the step tips. */
+.uf-player[data-kind="diff"] .uf-timeline{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+.uf-player[data-kind="diff"] .uf-chap{min-width:88px}
+.uf-player[data-kind="diff"] .uf-tip{display:none}
+#ufDiffDialog{width:min(640px,calc(100% - 24px))}
+#ufDiffText{box-sizing:border-box;width:100%;resize:vertical;padding:10px;background:var(--panel);color:var(--ink);border:1px solid var(--soft);border-radius:8px;font:16px/1.45 var(--mono)}
+#ufDiffText[aria-invalid="true"]{border-color:var(--bad)}
+@media (max-width:820px){
+  /* Keep the controls within reach of a long file. */
+  .uf-player[data-kind="diff"]:not(:fullscreen) .uf-board{max-height:62vh;justify-content:flex-start}
+  .uf-diff-line{grid-template-columns:3ch 3ch 1ch minmax(0,1fr);gap:0 6px}
+}
+@media (max-width:560px){.uf-bar :is(#ufDiff,#ufExportHtml){grid-column:span 2}}

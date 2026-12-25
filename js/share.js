@@ -197,6 +197,14 @@
           }
         }
         if (block?.type === "snippet") rows.push(["pre", block.lines.join("\n")]);
+        if (block?.type === "diff") {
+          rows.push(["h4", `${block.from ? block.from + " → " : ""}${block.file} (+${block.added} −${block.removed})`]);
+          if (block.note) rows.push(["p", block.note]);
+          for (const hunk of block.hunks) {
+            const size = sign => hunk.lines.filter(line => line[0] === " " || line[0] === sign).length;
+            rows.push(["pre", [`@@ -${hunk.oldStart},${size("-")} +${hunk.newStart},${size("+")} @@ ${hunk.section}`.trimEnd(), ...hunk.lines].join("\n")]);
+          }
+        }
         if (block?.type === "math") {
           rows.push(["pre", block.lines.map(line => typeof line === "string" ? line :
             [line.tex, line.note].filter(Boolean).join(" — ")).join("\n")]);
@@ -310,7 +318,7 @@
       ".code-pane{border-right:1px solid var(--rule);padding:16px;overflow:auto;background:#080d1a}",
       ".code-file{font:600 12px/1.2 ui-monospace,Menlo,monospace;color:var(--soft);margin:0 0 10px}",
       ".code-pre{margin:0;font:13.5px/1.55 ui-monospace,Menlo,monospace;white-space:pre;overflow-x:auto;color:var(--ink)}",
-      ".board{padding:24px;display:flex;flex-direction:column;justify-content:center;gap:14px;overflow-wrap:anywhere}",
+      ".board{min-width:0;padding:24px;display:flex;flex-direction:column;justify-content:center;gap:14px;overflow-wrap:anywhere}",
       ".blk{padding:12px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--panel)}",
       ".blk.old{opacity:.72}.blk h2{margin:0 0 4px;font-size:24px;line-height:1.2}.blk p{margin:0}",
       ".blk code{font:13.5px/1.4 ui-monospace,Menlo,monospace;background:var(--panel2);padding:1px 5px;border-radius:4px}",
@@ -324,6 +332,9 @@
       ".tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th,.tbl td{padding:6px 8px;border-bottom:1px solid var(--rule);text-align:left}.tbl tr.hot{background:var(--panel2);color:var(--mark)}",
       ".cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp-box{padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--stage)}",
       ".cmp-box pre{margin:4px 0 0;white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace}",
+      ".diff{padding:0;max-height:65vh;overflow:auto;font:13px/1.6 ui-monospace,Menlo,monospace}.diff>.label,.diff>p{margin:12px 14px}.diff .label{text-transform:none;letter-spacing:0;font-size:13px;line-height:1.5;color:var(--ink)}",
+      ".at{padding:4px 14px;background:var(--panel2);color:var(--soft)}.ln{display:grid;grid-template-columns:4ch 4ch 1ch minmax(0,1fr);gap:0 8px;padding:0 10px}.ln span{white-space:pre-wrap}.ln .no{color:var(--soft);text-align:right;user-select:none}",
+      ".ln.add{background:#5fd3a21f}.ln.del{background:#ff7d8624}.ln.add .sg{color:var(--good)}.ln.del .sg{color:var(--bad)}",
       ".caption{display:flex;align-items:flex-start;gap:14px;padding:14px 18px 8px}",
       ".count{font:12px/1.6 ui-monospace,Menlo,monospace;color:var(--soft);white-space:nowrap}",
       ".caption p{margin:0;flex:1;font-size:17.5px;line-height:1.45;min-height:2.9em}",
@@ -393,6 +404,8 @@
       "else if(b.type==='table'){const t=el('table','tbl');if(b.head&&b.head.length){const tr=el('tr');b.head.forEach(h=>tr.append(el('th','',h)));t.append(tr);}(b.rows||[]).forEach((r,i)=>{const tr=el('tr',i===b.hot?'hot':'');r.forEach(c=>tr.append(renderInline(el('td'),c)));t.append(tr);});box.append(t);}",
       "else if(b.type==='compare'){const g=el('div','cmp');[b.left,b.right].forEach(s=>{if(!s)return;const d=el('div','cmp-box');if(s.label)d.append(el('span','label',s.label));d.append(b.mono?el('pre','',s.text):renderInline(el('p'),s.text));g.append(d);});box.append(g);}",
       "else if(b.type==='snippet'){box.append(el('pre','code-pre',(b.lines||[]).join(String.fromCharCode(10))));}",
+      "else if(b.type==='diff'){box.classList.add('diff');box.tabIndex=0;box.append(el('strong','label',(b.from?b.from+' → ':'')+b.file+'  +'+b.added+' −'+b.removed));if(b.note)box.append(el('p','',b.note));",
+      "for(const h of b.hunks){box.append(el('div','at','Line '+(h.newStart||h.oldStart)+(h.section?' · '+h.section:'')));let o=h.oldStart,n=h.newStart;for(const l of h.lines){const s=l[0],r=el('div','ln'+(s==='+'?' add':s==='-'?' del':''));r.append(el('span','no',s===' '||s==='-'?o++:''),el('span','no',s===' '||s==='+'?n++:''),el('span','sg',s),el('span','',l.slice(1)));box.append(r);}}}",
       "else if(b.type==='math'){box.append(el('pre','code-pre',(b.lines||[]).map(l=>typeof l==='string'?l:[l.tex,l.note].filter(Boolean).join(' — ')).join(String.fromCharCode(10))));}",
       "else if(b.type==='flow'){box.append(el('p','',(b.nodes||[]).join(' → ')));}",
       "else if(b.type==='nest'){box.append(el('p','',(b.layers||[]).join(' → ')));}",
@@ -417,7 +430,7 @@
       "$('ufPlay').textContent=playing?'Pause':(idx>=beats.length-1?'Replay':'Play');",
       "$('ufBack').disabled=idx===0;$('ufNext').disabled=idx>=beats.length-1;",
       "document.querySelectorAll('.chap').forEach(c=>{const f=+c.dataset.from,n=+c.dataset.n,on=idx>=f&&idx<f+n;c.firstChild.setAttribute('aria-current',on?'true':'false');if(on)$('ufChapter').textContent=c.firstChild.textContent;});",
-      "document.querySelectorAll('.seg').forEach(s=>{const k=+s.dataset.k;s.classList.toggle('done',k<idx);s.classList.toggle('cur',k===idx);});",
+      "document.querySelectorAll('.seg').forEach(s=>{const k=+s.dataset.k;s.classList.toggle('done',k<idx);s.classList.toggle('cur',k===idx);if(k===idx)tl.scrollLeft=s.offsetLeft-tl.offsetLeft-(tl.clientWidth-s.offsetWidth)/2;});",
       "}",
       "function go(k){tok++;playing=false;stopSpeech();idx=Math.max(0,Math.min(beats.length-1,k));renderAt(idx);setCap(beats[idx]?.say||'',false);ui();}",
       "function speakBeat(text,spans,my){",
@@ -444,7 +457,17 @@
     ].join("\n");
   }
 
-  U.share = {notes, markdown, sanitizeForExport, standaloneHtml};
+  function download(lesson, content, mime, ext) {
+    const filename = lesson.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const href = URL.createObjectURL(new Blob([content], {type: mime}));
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = (filename || "unfold-lesson") + ext;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
+
+  U.share = {notes, markdown, sanitizeForExport, standaloneHtml, download};
 
   U.setupSharing = (currentLesson, currentIndex, pauseSound, currentStep) => {
     const dialog = byId("ufShareDialog"), status = byId("ufShareStatus");
@@ -616,14 +639,7 @@
       }
     };
     function downloadBlob(content, mime, ext, label) {
-      const lesson = currentLesson();
-      const filename = lesson.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-      const href = URL.createObjectURL(new Blob([content], {type: mime}));
-      const link = document.createElement("a");
-      link.href = href;
-      link.download = (filename || "unfold-lesson") + ext;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(href), 1000);
+      download(currentLesson(), content, mime, ext);
       status.textContent = label + " download started.";
     }
     byId("ufDownloadNotes").onclick = () => {

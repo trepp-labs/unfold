@@ -177,7 +177,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
       studioFileInput.value = "";
       if (!file) return;
       if (studio && file.size > studio.IMPORT_LIMIT) {
-        setImportStatus("That file is too large to import (limit is 128 KB).");
+        setImportStatus("That file is too large to import (limit is 6 MB).");
         return;
       }
       try {
@@ -218,7 +218,7 @@ window.Unfold.setupNewQuestion = function (getSample, buildState, pause, openLes
         return;
       }
       if (raw.length > IMPORT_LIMIT) {
-        const msg = "That lesson is too large to import (limit is 128 KB).";
+        const msg = "That lesson is too large to import (limit is 6 MB).";
         if (studio) renderStudioAnalysis(studio.inspectInput(raw));
         setImportStatus(msg);
         importField.focus();

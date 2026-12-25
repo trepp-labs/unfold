@@ -335,7 +335,7 @@ async function run() {
       assert.equal(item.countEnd, `${item.total} / ${item.total}`, `Lesson ${item.index + 1} final step count mismatch`);
       assert.ok(item.board0 > 0 && item.boardEnd > 0, `Lesson ${item.index + 1} rendered empty board`);
     }
-    console.log("PASS [1/18] All 6 built-in lessons load and advance cleanly");
+    console.log("PASS [1/19] All 6 built-in lessons load and advance cleanly");
 
     // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
     await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -371,7 +371,7 @@ async function run() {
     assert.equal(deepLinkCheck.overflowDesktop, false, "Desktop 1280px has horizontal overflow");
     assert.equal(deepLinkCheck.solarPos, "relative", `Solar diagram CSS did not apply (position=${deepLinkCheck.solarPos})`);
     assert.equal(deepLinkCheck.solarRadius, "50%", `Solar diagram CSS did not apply (borderRadius=${deepLinkCheck.solarRadius})`);
-    console.log(`PASS [2/18] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
+    console.log(`PASS [2/19] ?lesson=6&step=2 deep link + interactive cutaway pin (${deepLinkCheck.countBefore} -> ${deepLinkCheck.countAfter})`);
 
     if (screenshotDir) {
       await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
@@ -421,7 +421,7 @@ async function run() {
     ]) {
       assert.ok(exportCheck.md.includes(needle), `Markdown export missing expected text: ${needle}\n---\n${exportCheck.md}`);
     }
-    console.log("PASS [3/18] notes() & markdown() export all 9 blocks-text.js block types cleanly");
+    console.log("PASS [3/19] notes() & markdown() export all 9 blocks-text.js block types cleanly");
 
     // 4. demoLink() preserves ?step=N
     const linkCheck = await cdp.evaluate(`(async () => {
@@ -436,7 +436,7 @@ async function run() {
     assert.ok(linkCheck.linkStep1.includes("lesson=6") && !linkCheck.linkStep1.includes("step="), `Unexpected step-1 demoLink: ${linkCheck.linkStep1}`);
     assert.ok(linkCheck.linkStep3.includes("lesson=6") && linkCheck.linkStep3.includes("step=3"), `Expected lesson=6&step=3 in demoLink, got: ${linkCheck.linkStep3}`);
     assert.equal(linkCheck.hasDeadOpenDesktop, false, "Dead #ufOpenDesktop element should be removed");
-    console.log(`PASS [4/18] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
+    console.log(`PASS [4/19] demoLink() preserves ?step=N (${linkCheck.linkStep3}) and #ufOpenDesktop is removed`);
 
     // 5. Hosted "Build a lesson" 2-step web flow (Copy prompt + Import & Play)
     const webFlowCheck = await cdp.evaluate(`(async () => {
@@ -519,7 +519,7 @@ async function run() {
     assert.equal(importResult.title, "Imported Hash Table Lesson", `Unexpected imported title: ${importResult.title}`);
     assert.equal(importResult.count, "1 / 3", `Unexpected imported count: ${importResult.count}`);
     assert.equal(importResult.shareLinkEnabled, true, "Imported lesson should produce a shareable link");
-    console.log("PASS [5/18] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
+    console.log("PASS [5/19] Hosted Build-a-lesson 2-step flow (Copy prompt + Import + Share)");
 
     // 6. Mobile 390px layout, >=44px tap targets, controls below caption/timeline & visual proof
     await cdp.setViewport(390, 844, true);
@@ -564,7 +564,7 @@ async function run() {
         await cdp.screenshot(path.join(screenshotDir, `mobile-${width}-end.png`));
       }
     }
-    console.log(`PASS [6/18] Mobile 390px/511px layout fits, ${mobileCheck.tapCount} tap targets >=44px, controls clear caption & timeline`);
+    console.log(`PASS [6/19] Mobile 390px/511px layout fits, ${mobileCheck.tapCount} tap targets >=44px, controls clear caption & timeline`);
 
     // 7. P1 Security: imported beat-0 run is stripped, never persisted, and manual worker Run cannot bypass network locks
     await cdp.setViewport(1280, 800, false);
@@ -669,7 +669,7 @@ async function run() {
     assert.equal(reloadCheck.runBtnDisabled, true, "Saved imported lesson must remain read-only after reload");
     assert.equal(reloadCheck.consoleOut, "", "Saved imported lesson must not auto-run after reload");
     assert.equal(probeHits.length, 0, `Reloaded imported lesson leaked HTTP request(s): ${JSON.stringify(probeHits)}`);
-    console.log("PASS [7/18] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
+    console.log("PASS [7/19] P1/P0 security: beat-0 run stripped, imported code read-only across reload, oversize/toxic inputs handled");
 
     // 8. Strict ?lesson/?step validation, draft preservation on invalid step, CSP worker/feature-detection + QR, and malformed/NUL URL 400
     // Seed a saved draft on lesson 1 step 1, then visit an invalid step with ?question= to ensure it is NOT overwritten
@@ -764,7 +764,7 @@ async function run() {
     assert.equal(badUrlResp.status, 400, `Expected 400 for malformed URI encoding, got ${badUrlResp.status}`);
     const nulUrlResp = await fetch(`${baseUrl}/%00`);
     assert.equal(nulUrlResp.status, 400, `Expected 400 for NUL byte URI path, got ${nulUrlResp.status}`);
-    console.log("PASS [8/18] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
+    console.log("PASS [8/19] Strict ?lesson/?step validation, draft protection, CSP worker/feature-detection + QR, and malformed/NUL URL 400");
 
     // 9. Share link round trip for an imported lesson, at every one of its steps. Bugs: the link dropped the current
     // step (built-in lessons keep it), and a short link left in the address was shared in place of the lesson on screen.
@@ -838,7 +838,7 @@ async function run() {
       assert.equal(reopened.errorHidden, true, "Shared link must open without a link error");
       assert.equal(reopened.notes, shared.notes, "Shared link must open the same lesson content");
     }
-    console.log(`PASS [9/18] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
+    console.log(`PASS [9/19] Imported lesson share link reopens the same lesson at each of its ${steps} steps and ignores a stale short link`);
 
     // 10. Markdown download and print notes keep the player's **bold** and `code`. Bug: both showed the raw markers.
     // The page is the shared link reopened at the last step above.
@@ -853,7 +853,7 @@ async function run() {
     assert.ok(reopened.notes.split("\n").includes("That overlap is called a **collision**."), `Markdown download must keep bold text:\n${reopened.notes}`);
     assert.deepEqual(exportFormatting.printBold, ["collision"], "Print notes must show bold text in bold");
     assert.ok(!exportFormatting.printText.includes("**"), `Print notes must not show raw ** markers: ${exportFormatting.printText}`);
-    console.log("PASS [10/18] Markdown download and print notes keep bold and code formatting");
+    console.log("PASS [10/19] Markdown download and print notes keep bold and code formatting");
 
     // 11. An invalid-link message clears once another lesson is opened. Bug: it kept saying the first lesson was shown.
     await cdp.navigate(`${baseUrl}/?lesson=0`);
@@ -867,7 +867,7 @@ async function run() {
     assert.equal(linkErrorCheck.shownAtStart, true, "Expected #ufLinkError for ?lesson=0");
     assert.equal(linkErrorCheck.title, "A vinaigrette that holds", `Expected lesson 3 after picking its tab, got ${linkErrorCheck.title}`);
     assert.equal(linkErrorCheck.hiddenAfter, true, "Invalid-link message must clear after another lesson is opened");
-    console.log("PASS [11/18] Invalid-link message clears after another lesson is opened");
+    console.log("PASS [11/19] Invalid-link message clears after another lesson is opened");
 
     // 12. Keyboard. Bugs: Next lesson dropped focus to the page, and the code editor kept Tab with no stated way out.
     await cdp.navigate(`${baseUrl}/?lesson=2&step=13`);
@@ -899,7 +899,7 @@ async function run() {
     await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
     assert.equal(await cdp.evaluate(`!!document.activeElement.closest(".CodeMirror")`), false, "Escape must move focus out of the code editor");
-    console.log("PASS [12/18] Next lesson keeps keyboard focus; code editor states and honours its Escape exit");
+    console.log("PASS [12/19] Next lesson keeps keyboard focus; code editor states and honours its Escape exit");
 
     // 13. P1-27 Multi-tab lesson-save concurrency (real two tabs in one Chrome profile sharing localStorage + Web Locks)
     await cdp.setViewport(1280, 800, false);
@@ -1075,7 +1075,7 @@ async function run() {
         "No-lock fallback must not clobber existing localStorage"
       );
 
-      console.log("PASS [13/18] P1-27 multi-tab save race fixed (sequential + concurrent + storage sync + reload + no-lock fallback)");
+      console.log("PASS [13/19] P1-27 multi-tab save race fixed (sequential + concurrent + storage sync + reload + no-lock fallback)");
     } finally {
       await tabB.closeTab();
     }
@@ -1155,7 +1155,7 @@ async function run() {
     assert.equal(studioCheck.dialogClosed, true, "Studio dialog should close on Markdown import");
     assert.equal(studioCheck.importedTitle, "How HTTP Caching Works", `Unexpected Markdown imported title: ${studioCheck.importedTitle}`);
     assert.ok(/^1 \/ [4-9]/.test(studioCheck.importedCount), `Expected >=4 beats from Markdown lesson, got ${studioCheck.importedCount}`);
-    console.log(`PASS [14/18] Round 2 Create/Import Studio: live preview, repair hints, JSON auto-repair, and 1-shot Markdown import (${studioCheck.importedCount})`);
+    console.log(`PASS [14/19] Round 2 Create/Import Studio: live preview, repair hints, JSON auto-repair, and 1-shot Markdown import (${studioCheck.importedCount})`);
 
     if (screenshotDir) {
       await cdp.evaluate(`(() => {
@@ -1219,7 +1219,7 @@ async function run() {
       await cdp.screenshot(path.join(screenshotDir, "mobile-390-studio-preview.png"));
     }
     await cdp.evaluate(`document.getElementById("ufNewDialog").close()`);
-    console.log(`PASS [15/18] Interactive chapter scrubber (${scrubberCheck.chapCount} chapters), word-synced captions, and 390px >=44px mobile fit`);
+    console.log(`PASS [15/19] Interactive chapter scrubber (${scrubberCheck.chapCount} chapters), word-synced captions, and 390px >=44px mobile fit`);
 
     // 16. Round 2 Portable Export: Download JSON + Download self-contained standalone HTML opened in real tab with ?step=2 and XSS payload
     await cdp.setViewport(1280, 800, false);
@@ -1333,7 +1333,7 @@ async function run() {
       await exportTab.closeTab();
       try { fs.unlinkSync(tmpHtmlPath); } catch {}
     }
-    console.log("PASS [16/18] Portable export: Download JSON + self-contained standalone HTML (?step=2, 0 XSS, 0 errors)");
+    console.log("PASS [16/19] Portable export: Download JSON + self-contained standalone HTML (?step=2, 0 XSS, 0 errors)");
 
     // 17) Page CSP permits connecting to local Mac Kokoro endpoint (127.0.0.1:18793) without securitypolicyviolation
     // Bind a lightweight mock Kokoro health responder on 127.0.0.1:18793 if not already running (e.g. CI),
@@ -1387,7 +1387,7 @@ async function run() {
     } finally {
       if (mockKokoro) await new Promise(r => mockKokoro.close(r));
     }
-    console.log("PASS [17/18] Page CSP allows local Mac Kokoro probe (127.0.0.1:18793) with 0 CSP violations");
+    console.log("PASS [17/19] Page CSP allows local Mac Kokoro probe (127.0.0.1:18793) with 0 CSP violations");
 
     // 18. Theme switcher persistence, Studio sample buttons, <main> landmark, and 390px mobile Share dialog fit
     await cdp.setViewport(390, 844, true);
@@ -1435,10 +1435,186 @@ async function run() {
     assert.equal(controlsCheck.utilOverflow, false, "Mobile 3-column Studio utility buttons overflowed horizontally");
     assert.ok(controlsCheck.emailHref.startsWith("mailto:"), `Expected mailto: href on #ufEmailNotes, got: ${controlsCheck.emailHref}`);
     assert.equal(controlsCheck.shareOverflow, false, "390px mobile Share dialog overflowed horizontally");
-    console.log("PASS [18/18] Theme persistence, Studio sample buttons, <main> landmark, and 390px mobile Share dialog fit");
+    console.log("PASS [18/19] Theme persistence, Studio sample buttons, <main> landmark, and 390px mobile Share dialog fit");
+
+    // 19. Diff walkthrough: sample, hostile paste, keyboard, narration, export, and fit at 1280px and 390px
+    await cdp.setViewport(1280, 800, false);
+    await cdp.evaluate(`localStorage.clear()`);
+    // Record what goes to the local Kokoro voice, whether or not one is running here.
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      window.__spoken = [];
+      const realFetch = window.fetch.bind(window);
+      window.fetch = (url, options) => {
+        if (!String(url).includes("127.0.0.1:18793")) return realFetch(url, options);
+        if (options.body) { window.__spoken.push(JSON.parse(options.body).text); return new Promise(() => {}); }
+        return Promise.resolve(new Response(new Blob()));
+      };` });
+    await cdp.navigate(`${baseUrl}/`);
+    await cdp.evaluate(`document.getElementById("ufDiff").click()`);
+    if (screenshotDir) await cdp.screenshot(path.join(screenshotDir, "desktop-1280-diff-dialog.png"));
+    const sampleDeck = await cdp.evaluate(`(async () => {
+      const saved = localStorage.getItem("unfold.v2.mine");
+      for (let i = 0; i < 2; i++) {
+        document.getElementById("ufDiff").click();
+        document.getElementById("ufDiffSample").click();
+        await new Promise(r => setTimeout(r, 200));
+      }
+      const press = key => document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      press("ArrowRight");
+      await new Promise(r => setTimeout(r, 200));
+      press(" ");
+      await new Promise(r => setTimeout(r, 200));
+      const count = document.getElementById("ufCount").textContent;
+      press("ArrowLeft");
+      await new Promise(r => setTimeout(r, 100));
+      const back = document.getElementById("ufCount").textContent;
+      [...document.querySelectorAll(".uf-chap-name")].find(b => b.textContent === "money.js").click();
+      await new Promise(r => setTimeout(r, 100));
+      await window.Unfold.engine.pause();
+      const jumped = document.querySelector(".uf-diff-path").textContent;
+      await window.Unfold.engine.step(1, false);
+      return {
+        count, back, jumped, tabs: document.querySelectorAll("#ufTabs button").length,
+        unsaved: localStorage.getItem("unfold.v2.mine") === saved,
+        numbers: [...document.querySelectorAll(".uf-diff-hunk:last-child .uf-diff-line")].map(row => [...row.children].slice(0, 3).map(c => c.textContent).join("|")),
+      };
+    })()`);
+    assert.deepEqual([sampleDeck.count, sampleDeck.back, sampleDeck.jumped], ["2 / 5", "1 / 5", "src/format.js → src/money.js"]);
+    assert.equal(sampleDeck.tabs, 7, "Trying the sample twice adds one tab");
+    assert.equal(sampleDeck.unsaved, true, "The sample must not use a saved-lesson slot");
+    assert.deepEqual(sampleDeck.numbers, ["14|14| ", "15|15| ", "16|16| ", "17||-", "|17|+", "18|18| ", "19|19| ", "20|20| "]);
+    if (screenshotDir) {
+      await cdp.screenshot(path.join(screenshotDir, "desktop-1280-diff.png"));
+      await cdp.evaluate(`document.querySelector(".uf-bar").scrollIntoView({ block: "end" })`);
+      await cdp.screenshot(path.join(screenshotDir, "desktop-1280-diff-toolbar.png"));
+    }
+
+    const payload = "</script><img src=x onerror=window.__xss=1>";
+    const hostileDiff = Array.from({ length: 150 }, (_, i) => [
+      `diff --git a/f${i}.html b/f${i}.html`, `--- a/f${i}.html`, `+++ b/f${i}.html`,
+      `@@ -1,2 +1,2 @@ ${payload}`, " <body>", "-old", `+${payload}`,
+      "@@ -9 +9,2 @@", " tail", `+${"long".repeat(80)}`,
+    ].join("\n")).join("\n");
+    const hostileDeck = await cdp.evaluate(`(async () => {
+      document.getElementById("ufDiff").click();
+      const field = document.getElementById("ufDiffText");
+      field.value = "not a diff";
+      field.dispatchEvent(new Event("input"));
+      document.getElementById("ufDiffCreate").click();
+      const rejected = document.getElementById("ufDiffDialog").open && document.getElementById("ufDiffStatus").textContent;
+      field.value = ${JSON.stringify(hostileDiff).replace(/</g, "\\u003c")};
+      field.dispatchEvent(new Event("input"));
+      const status = document.getElementById("ufDiffStatus").textContent;
+      document.getElementById("ufDiffCreate").click();
+      await new Promise(r => setTimeout(r, 400));
+      await window.Unfold.engine.step(1, false);
+      document.getElementById("ufVoice").click();
+      await new Promise(r => setTimeout(r, 200));
+      document.getElementById("ufVoice").click();
+      let blob;
+      const create = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+      URL.createObjectURL = b => { blob = b; return create.call(URL, b); };
+      HTMLAnchorElement.prototype.click = () => {};
+      document.getElementById("ufExportHtml").click();
+      URL.createObjectURL = create;
+      HTMLAnchorElement.prototype.click = click;
+      return {
+        rejected, status, spoken: window.__spoken, html: await blob.text(), xss: !!window.__xss,
+        count: document.getElementById("ufCount").textContent,
+        hunks: document.querySelectorAll("#ufBoard .uf-diff-hunk").length,
+        imgs: document.querySelectorAll("#ufBoard img").length,
+        text: document.querySelector(".uf-diff-add .uf-diff-text").textContent,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+      };
+    })()`);
+    assert.match(hostileDeck.rejected, /No diff found/);
+    assert.equal(hostileDeck.status, "150 files, 300 added, 150 removed.");
+    assert.deepEqual([hostileDeck.count, hostileDeck.hunks, hostileDeck.imgs, hostileDeck.xss], ["2 / 152", 2, 0, false]);
+    assert.equal(hostileDeck.text, payload);
+    assert.deepEqual(hostileDeck.spoken, ["f0.html changes: 2 lines added and 1 line removed across 2 hunks."]);
+    assert.equal(hostileDeck.overflow, false, "A 150-file diff must not widen the page at 1280px");
+
+    const diffExportPath = path.join(os.tmpdir(), `unfold-diff-${Date.now()}.html`);
+    fs.writeFileSync(diffExportPath, hostileDeck.html, "utf8");
+    const diffTab = await cdp.openTab("about:blank");
+    const diffRequests = [], diffErrors = [];
+    diffTab.on("Network.requestWillBeSent", e => diffRequests.push(e.request.url));
+    diffTab.on("Runtime.exceptionThrown", e => diffErrors.push(e.exceptionDetails?.text));
+    try {
+      await diffTab.send("Network.enable");
+      for (const width of [1280, 390]) {
+        await diffTab.setViewport(width, 844, width === 390);
+        await diffTab.navigate(`file://${diffExportPath}?step=2`);
+        const page = await diffTab.evaluate(`({
+          xss: !!window.__xss, imgs: document.images.length, scripts: document.scripts.length,
+          hunks: document.querySelectorAll(".diff .at").length,
+          text: document.querySelector(".ln.add span:last-child").textContent,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        })`);
+        assert.deepEqual(page, { xss: false, imgs: 0, scripts: 2, hunks: 2, text: payload, overflow: false }, `Exported diff at ${width}px`);
+        if (screenshotDir) await diffTab.screenshot(path.join(screenshotDir, `export-${width}-diff.png`));
+      }
+      assert.deepEqual(diffRequests.filter(url => !url.startsWith("file://" )), [], "The exported file must make no network requests");
+      const followed = await diffTab.evaluate(`(() => {
+        document.querySelector('.seg[data-k="120"]').click();
+        const at = document.querySelector(".seg.cur").getBoundingClientRect();
+        return at.left >= 0 && at.right <= innerWidth;
+      })()`);
+      assert.equal(followed, true, "The exported timeline must keep the current step in view");
+      assert.deepEqual(diffErrors, []);
+    } finally {
+      await diffTab.closeTab();
+      try { fs.unlinkSync(diffExportPath); } catch {}
+    }
+
+    await cdp.send("Page.bringToFront");
+    await cdp.setViewport(390, 844, true);
+    const diffMobile = await cdp.evaluate(`(() => {
+      const overflow = document.documentElement.scrollWidth > innerWidth;
+      const short = [...document.querySelectorAll(".uf-bar .uf-btn:not([hidden])")].filter(b => b.offsetHeight < 44 || b.scrollWidth > b.clientWidth + 1).map(b => b.id);
+      document.getElementById("ufPlayer").scrollIntoView();
+      return { overflow, short };
+    })()`);
+    assert.deepEqual(diffMobile, { overflow: false, short: [] });
+    if (screenshotDir) {
+      await cdp.screenshot(path.join(screenshotDir, "mobile-390-diff.png"));
+      await cdp.evaluate(`document.querySelector(".uf-bar").scrollIntoView({ block: "end" })`);
+      await cdp.screenshot(path.join(screenshotDir, "mobile-390-diff-toolbar.png"));
+      await cdp.evaluate(`document.getElementById("ufDiff").click()`);
+      await cdp.screenshot(path.join(screenshotDir, "mobile-390-diff-dialog.png"));
+      await cdp.evaluate(`document.getElementById("ufDiffDialog").close()`);
+    }
+    await cdp.navigate(`${baseUrl}/`);
+    assert.equal(await cdp.evaluate(`JSON.parse(localStorage.getItem("unfold.v2.mine")).find(l => l.kind === "Diff").beats.length`), 152, "A pasted diff is saved whole");
+    assert.equal(await cdp.evaluate(`document.querySelectorAll("#ufTabs button").length`), 7, "A saved diff deck returns after a reload");
+
+    // Regression: switching between two long diff files resets board scrollTop to 0
+    const longBody = Array.from({ length: 80 }, (_, i) => `+const line${i} = ${i};`).join("\n");
+    const longTwoFileDiff = [
+      "diff --git a/long1.js b/long1.js", "--- a/long1.js", "+++ b/long1.js", "@@ -0,0 +1,80 @@", longBody,
+      "diff --git a/long2.js b/long2.js", "--- a/long2.js", "+++ b/long2.js", "@@ -0,0 +1,80 @@", longBody,
+    ].join("\n");
+    await cdp.setViewport(1280, 720, false);
+    const scrollCheck = await cdp.evaluate(`(async () => {
+      document.getElementById("ufDiff").click();
+      const field = document.getElementById("ufDiffText");
+      field.value = ${JSON.stringify(longTwoFileDiff)};
+      field.dispatchEvent(new Event("input"));
+      document.getElementById("ufDiffCreate").click();
+      await new Promise(r => setTimeout(r, 300));
+      await window.Unfold.engine.step(1, false);
+      const board = document.getElementById("ufBoard");
+      board.scrollTop = 250;
+      const scrolled = board.scrollTop;
+      await window.Unfold.engine.step(2, false);
+      return { scrolled, afterNext: board.scrollTop };
+    })()`);
+    assert.ok(scrollCheck.scrolled > 0, `First long diff file did not scroll: ${JSON.stringify(scrollCheck)}`);
+    assert.equal(scrollCheck.afterNext, 0, `Second long diff file did not reset scroll to top: ${JSON.stringify(scrollCheck)}`);
+    console.log("PASS [19/19] Diff walkthrough: sample, 150-file hostile paste, keys, narration, offline export, scroll-reset, 1280px and 390px fit");
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
-    console.log(`ALL 18 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+    console.log(`ALL 19 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
   } finally {
     await cdp.close();
     server.close();
