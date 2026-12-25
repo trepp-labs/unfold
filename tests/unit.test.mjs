@@ -12,12 +12,13 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function createUnfoldVm() {
+function createUnfoldVm({ indexedDB } = {}) {
   const windowObj = {
     matchMedia: () => ({ matches: false }),
     location: { protocol: "https:", hostname: "trepp-labs.github.io", origin: "https://trepp-labs.github.io", pathname: "/unfold/", search: "", hash: "" },
   };
   const context = vm.createContext({
+    indexedDB,
     window: windowObj,
     matchMedia: windowObj.matchMedia,
     location: windowObj.location,
@@ -406,6 +407,73 @@ function createSharedLocks(delayMs = 0) {
     },
   };
 }
+
+test("a batch save replaces malformed lesson JSON and subsequent saves work", async () => {
+  const U = createUnfoldVm();
+  const storage = createSharedStorage({ "unfold.v2.mine": "[{" });
+  const store = U.generation.createMineStore({
+    storage, locks: createSharedLocks(),
+    saveBatch: (key, storage, update) => update(storage.getItem(key)),
+  });
+  assert.equal(store.read().length, 0);
+  assert.equal((await store.save(makeLesson("A"))).saved, true);
+  assert.deepEqual(JSON.parse(storage.getItem(store.key)).map(l => l.title), ["A"]);
+  assert.equal((await store.save(makeLesson("B"))).saved, true);
+  assert.deepEqual(Array.from(store.read(), l => l.title), ["A", "B"]);
+});
+
+function createBatchDatabase() {
+  const batches = new Map();
+  const db = {
+    close() {},
+    transaction() {
+      const tx = {
+        objectStore: () => ({
+          get(key) {
+            const request = { result: batches.get(key) };
+            queueMicrotask(() => {
+              request.onsuccess();
+              tx.oncomplete();
+            });
+            return request;
+          },
+          put(value, key) { batches.set(key, value); },
+        }),
+        abort() { tx.onabort(); },
+      };
+      return tx;
+    },
+  };
+  return {
+    open() {
+      const request = { result: db };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+}
+
+test("clearing saved lessons after the first batch does not restore the deleted lesson", async () => {
+  const { createMineStore, saveMineBatch } = createUnfoldVm({ indexedDB: createBatchDatabase() }).generation;
+  const storage = createSharedStorage();
+  const store = createMineStore({ storage, locks: createSharedLocks(), saveBatch: saveMineBatch });
+  assert.equal((await store.save(makeLesson("A"))).saved, true);
+  storage.removeItem(store.key);
+  assert.equal((await store.save(makeLesson("B"))).saved, true);
+  assert.deepEqual(JSON.parse(storage.getItem(store.key)).map(l => l.title), ["B"]);
+});
+
+test("concurrent batch saves bridge a second tab's stale lesson array", async () => {
+  const { createMineStore, saveMineBatch } = createUnfoldVm({ indexedDB: createBatchDatabase() }).generation;
+  const locks = createSharedLocks();
+  const tab = storage => createMineStore({ storage, locks, saveBatch: saveMineBatch });
+  const seed = { "unfold.v2.mine": "[]" };
+  const tabA = tab(createSharedStorage(seed));
+  const tabB = tab(createSharedStorage(seed));
+  const [a, b] = await Promise.all([tabA.save(makeLesson("A")), tabB.save(makeLesson("B"))]);
+  assert.ok(a.saved && b.saved);
+  assert.deepEqual(Array.from(tabB.read(), l => l.title), ["A", "B"]);
+});
 
 test("P1-27: two tabs saving lessons without reloading preserve both lessons in both save orders and overlapping saves", async () => {
   const U = createUnfoldVm();

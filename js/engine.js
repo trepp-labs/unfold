@@ -139,7 +139,7 @@ ${material.trim().slice(0, 12000)}`;
             const local = storage.getItem(key);
             // Only bridge a stale read of the preceding batch. Respect a
             // replacement or clear made outside the player.
-            const previous = last && local === last.before ? last.after : local;
+            const previous = local !== null && last && local === last.before ? last.after : local;
             result = update(previous);
             if (result.saved) batches.put({before: previous, after: JSON.stringify(result.lessons)}, key);
           } catch {
@@ -170,7 +170,12 @@ ${material.trim().slice(0, 12000)}`;
     }
 
     function decode(raw) {
-      const parsed = JSON.parse(raw || "[]");
+      let parsed;
+      try {
+        parsed = JSON.parse(raw || "[]");
+      } catch {
+        return [];
+      }
       if (!Array.isArray(parsed)) return [];
       const byFp = new Map();
       for (const item of parsed) {
@@ -516,7 +521,7 @@ ${material.trim().slice(0, 12000)}`;
 
   U.generation = {
     prompt, questionContext, parseResponse, parseScript, cleanScript, beatLimit, cleanAction, stripRunActions,
-    parsePositiveInt, lessonFingerprint, createMineStore, createBrowserVoice,
+    parsePositiveInt, lessonFingerprint, createMineStore, saveMineBatch, createBrowserVoice,
     createLocalKokoroVoice, computeWordOffsets, wordIndexForChar,
     keyCommand, stepTarget, focusTarget, swipeCommand
   };
