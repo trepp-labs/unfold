@@ -1284,11 +1284,16 @@ test("loopback Studio bridge checks origin, forwards only idea and distinguishes
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
   const origin = "http://127.0.0.1:" + server.address().port;
+  for (const url of ["/.git/config", "/serve.mjs", "/js/%2e%2e%2fserve.mjs", "/tests/unit.test.mjs"]) {
+    assert.equal((await fetch(origin + url)).status, 404);
+  }
   const post = (body, headers = {}) => fetch(origin + "/api/agent/areas", {
     method: "POST", headers: {origin, "content-type": "application/json", ...headers}, body,
   });
   const body = JSON.stringify({idea: "Review task-runner", host: "other"});
   assert.equal((await post(body, {origin: origin + ".example"})).status, 403);
+  assert.equal((await post(body, {origin: "null"})).status, 403);
+  assert.equal((await post(body, {origin: origin.replace("http:", "https:")})).status, 403);
   assert.equal((await post(body, {"sec-fetch-site": "cross-site"})).status, 403);
   assert.equal((await post(body, {"content-type": "text/plain"})).status, 415);
   assert.equal((await post("{")).status, 400);

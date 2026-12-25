@@ -1,7 +1,8 @@
 // Optional loopback server for Studio. The public site and exported decks stay static.
 import {createServer} from "node:http";
-import {readFile, realpath} from "node:fs/promises";
-import {extname, resolve, sep} from "node:path";
+import {readdirSync} from "node:fs";
+import {readFile} from "node:fs/promises";
+import {extname, join, relative, sep} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 
 const root = fileURLToPath(new URL("./", import.meta.url));
@@ -11,8 +12,22 @@ const mime = {
   ".png": "image/png", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".webp": "image/webp",
 };
 
+// Resolve requests only through a startup inventory of regular public files.
+function publicFiles() {
+  const files = new Map([["/", "index.html"], ["/index.html", "index.html"]]);
+  for (const folder of ["assets", "audio", "css", "js", "lessons", "vendor"]) {
+    for (const entry of readdirSync(join(root, folder), {recursive: true, withFileTypes: true})) {
+      if (!entry.isFile()) continue;
+      const name = relative(root, join(entry.parentPath, entry.name));
+      if (!name.split(sep).some(part => part.startsWith("."))) files.set("/" + name.split(sep).join("/"), name);
+    }
+  }
+  return files;
+}
+
 async function startArea(req, res, send, request) {
-  if (req.headers.origin !== "http://" + req.headers.host ||
+  const origin = URL.parse(req.headers.origin);
+  if (origin?.protocol !== "http:" || origin.host !== req.headers.host || origin.origin !== req.headers.origin ||
       (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) return send(403);
   if (req.headers["content-type"] !== "application/json") return send(415);
   let body = "";
@@ -46,6 +61,7 @@ async function startArea(req, res, send, request) {
 }
 
 export function unfoldServer(request = fetch) {
+  const files = publicFiles();
   return createServer(async (req, res) => {
     const send = (code, data) => res.writeHead(code).end(data);
     const port = req.socket.localPort;
@@ -60,13 +76,11 @@ export function unfoldServer(request = fetch) {
     if (!["GET", "HEAD"].includes(req.method)) return send(405);
     try {
       const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
-      const file = await realpath(resolve(root, "." + (path === "/" ? "/index.html" : path)));
-      const parts = file.slice(root.length).split(sep);
-      if (!file.startsWith(root) || parts.some(part => part.startsWith("."))) return send(404);
-      if (file !== root + "index.html" && !["assets", "audio", "css", "js", "lessons", "vendor"].includes(parts[0])) return send(404);
+      const file = files.get(path);
+      if (!file) return send(404);
       res.setHeader("X-Content-Type-Options", "nosniff");
-      let data = await readFile(file);
-      if (file === root + "index.html") {
+      let data = await readFile(join(root, file));
+      if (file === "index.html") {
         data = data.toString().replace("<head>", '<head>\n<meta name="unfold-studio-proxy" content="enabled">');
       }
       res.setHeader("Content-Type", mime[extname(file)] || "application/octet-stream");
