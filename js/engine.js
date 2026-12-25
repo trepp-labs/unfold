@@ -784,8 +784,10 @@ ${material.trim().slice(0, 12000)}`;
   }
   function focusBlock(node, ctx) {
     [...board.children].forEach(c => { c.classList.toggle("uf-now", c === node); c.classList.toggle("uf-old", c !== node); });
-    // A diff is read from its first line, so it stays at the top.
-    if (!node.classList.contains("uf-b-diff") && board.scrollHeight > board.clientHeight + 4) {
+    // A diff is read from its first line, so switching files always resets scroll to the top.
+    if (node.classList.contains("uf-b-diff")) {
+      board.scrollTop = 0;
+    } else if (board.scrollHeight > board.clientHeight + 4) {
       const top = Math.max(0, node.offsetTop + node.offsetHeight - board.clientHeight + 24);
       board.scrollTo({top, behavior: util.moving(ctx) ? "smooth" : "auto"});
     }

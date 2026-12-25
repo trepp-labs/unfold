@@ -1587,7 +1587,31 @@ async function run() {
     await cdp.navigate(`${baseUrl}/`);
     assert.equal(await cdp.evaluate(`JSON.parse(localStorage.getItem("unfold.v2.mine")).find(l => l.kind === "Diff").beats.length`), 152, "A pasted diff is saved whole");
     assert.equal(await cdp.evaluate(`document.querySelectorAll("#ufTabs button").length`), 7, "A saved diff deck returns after a reload");
-    console.log("PASS [19/19] Diff walkthrough: sample, 150-file hostile paste, keys, narration, offline export, 1280px and 390px fit");
+
+    // Regression: switching between two long diff files resets board scrollTop to 0
+    const longBody = Array.from({ length: 80 }, (_, i) => `+const line${i} = ${i};`).join("\n");
+    const longTwoFileDiff = [
+      "diff --git a/long1.js b/long1.js", "--- a/long1.js", "+++ b/long1.js", "@@ -0,0 +1,80 @@", longBody,
+      "diff --git a/long2.js b/long2.js", "--- a/long2.js", "+++ b/long2.js", "@@ -0,0 +1,80 @@", longBody,
+    ].join("\n");
+    await cdp.setViewport(1280, 720, false);
+    const scrollCheck = await cdp.evaluate(`(async () => {
+      document.getElementById("ufDiff").click();
+      const field = document.getElementById("ufDiffText");
+      field.value = ${JSON.stringify(longTwoFileDiff)};
+      field.dispatchEvent(new Event("input"));
+      document.getElementById("ufDiffCreate").click();
+      await new Promise(r => setTimeout(r, 300));
+      await window.Unfold.engine.step(1, false);
+      const board = document.getElementById("ufBoard");
+      board.scrollTop = 250;
+      const scrolled = board.scrollTop;
+      await window.Unfold.engine.step(2, false);
+      return { scrolled, afterNext: board.scrollTop };
+    })()`);
+    assert.ok(scrollCheck.scrolled > 0, `First long diff file did not scroll: ${JSON.stringify(scrollCheck)}`);
+    assert.equal(scrollCheck.afterNext, 0, `Second long diff file did not reset scroll to top: ${JSON.stringify(scrollCheck)}`);
+    console.log("PASS [19/19] Diff walkthrough: sample, 150-file hostile paste, keys, narration, offline export, scroll-reset, 1280px and 390px fit");
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
     console.log(`ALL 19 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
