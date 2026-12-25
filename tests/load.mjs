@@ -35,7 +35,7 @@ async function serve(root) {
       const file = files.get(path.endsWith("/") ? path + "index.html" : path);
       if (!file) return res.writeHead(404).end();
       const type = TYPES[extname(file)] ?? "application/octet-stream";
-      const raw = await readFile(file), text = /^text|json|svg/.test(type);
+      const raw = await readFile(file), text = /(?:^text\/)|json|svg/.test(type);
       res.writeHead(200, {"content-type": type, ...(text && {"content-encoding": "gzip"})}).end(text ? gzipSync(raw) : raw);
     } catch {
       res.writeHead(400).end();
