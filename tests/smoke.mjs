@@ -589,6 +589,11 @@ async function run() {
       await new Promise(r => setTimeout(r, 40));
       const boardlessStatus = document.getElementById("ufImportStatus").textContent;
 
+      const importAndWait = () => new Promise(resolve => {
+        document.getElementById("ufNewDialog").addEventListener("close", () => resolve(), {once: true});
+        document.getElementById("ufImportPlay").click();
+      });
+
       // Non-primitive {toString: null} fields do not crash or render [object Object]
       document.getElementById("ufNewImport").value = JSON.stringify({
         title: { toString: null },
@@ -599,8 +604,7 @@ async function run() {
           { say: "Three", do: [{ show: { type: "callout", text: "Done" } }] }
         ]
       });
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 120));
+      await importAndWait();
       const toxicTitle = document.getElementById("ufTitle").textContent;
 
       // Hostile beat-0 run + delete self.fetch bypass
@@ -623,8 +627,7 @@ async function run() {
         ]
       };
       document.getElementById("ufNewImport").value = JSON.stringify(hostile);
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 300));
+      await importAndWait();
       const consoleBeforeManualRun = document.querySelector(".uf-ed-out")?.textContent || "";
       const savedMine = JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]");
       const anyPersistedRun = savedMine.some(s => (s.beats || []).some(b => (b.do || []).some(a => a.run != null)));
@@ -1011,18 +1014,26 @@ async function run() {
           { say: "Race B step three.", do: [{ show: { type: "callout", text: "End B." } }] }
         ]
       };
-      await Promise.all([
-        cdp.evaluate(`(async () => {
-          document.getElementById("ufNewQuestion").click();
-          document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(raceA))};
-          document.getElementById("ufImportPlay").click();
-        })()`),
-        tabB.evaluate(`(async () => {
-          document.getElementById("ufNewQuestion").click();
-          document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(raceB))};
-          document.getElementById("ufImportPlay").click();
-        })()`),
-      ]);
+      // Queue both imports behind the same lock so even a slow tab contends.
+      await cdp.evaluate(`new Promise(ready => {
+        navigator.locks.request("unfold.v2.mine", () => new Promise(release => {
+          window.releaseSaveLock = release;
+          ready();
+        }));
+      })`);
+      const importRace = (tab, lesson) => tab.evaluate(`(() => {
+        document.getElementById("ufNewQuestion").click();
+        document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(lesson))};
+        document.getElementById("ufImportPlay").click();
+      })()`);
+      try {
+        await Promise.all([importRace(cdp, raceA), importRace(tabB, raceB)]);
+        const queued = await cdp.evaluate(`navigator.locks.query().then(state =>
+          state.pending.filter(lock => lock.name === "unfold.v2.mine").length)`);
+        assert.equal(queued, 2, "Both imports must be waiting for the lesson lock");
+      } finally {
+        await cdp.evaluate("window.releaseSaveLock()");
+      }
       const afterRace = await cdp.evaluate(`(async () => {
         const deadline = Date.now() + 3000;
         while (Date.now() < deadline) {

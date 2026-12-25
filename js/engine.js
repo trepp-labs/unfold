@@ -117,6 +117,42 @@ ${material.trim().slice(0, 12000)}`;
       beats: clean.beats,
     });
   }
+  // Web Locks serialize callbacks, but another renderer can still have a stale
+  // localStorage cache at handoff. Read the last committed batch in IndexedDB
+  // and keep the localStorage array for synchronous loading and storage events.
+  async function saveMineBatch(key, storage, update) {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("unfold.mine", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("batches");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("batches", "readwrite");
+        const batches = tx.objectStore("batches");
+        const request = batches.get(key);
+        let result;
+        request.onsuccess = () => {
+          try {
+            const last = request.result;
+            const local = storage.getItem(key);
+            // Only bridge a stale read of the preceding batch. Respect a
+            // replacement or clear made outside the player.
+            const previous = last && local === last.before ? last.after : local;
+            result = update(previous);
+            if (result.saved) batches.put({before: previous, after: JSON.stringify(result.lessons)}, key);
+          } catch {
+            tx.abort();
+          }
+        };
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
   function createMineStore(options = {}) {
     const key = options.key || MINE_KEY;
     const maxSaved = Number.isInteger(options.maxSaved) && options.maxSaved > 0 ? options.maxSaved : MAX_SAVED_LESSONS;
@@ -127,21 +163,25 @@ ${material.trim().slice(0, 12000)}`;
       const storage = getStorage();
       if (!storage || typeof storage.getItem !== "function") return [];
       try {
-        const parsed = JSON.parse(storage.getItem(key) || "[]");
-        if (!Array.isArray(parsed)) return [];
-        const byFp = new Map();
-        for (const item of parsed) {
-          try {
-            const clean = cleanScript(item);
-            const fp = lessonFingerprint(clean);
-            byFp.delete(fp);
-            byFp.set(fp, clean);
-          } catch {}
-        }
-        return [...byFp.values()].slice(-maxSaved);
+        return decode(storage.getItem(key));
       } catch {
         return [];
       }
+    }
+
+    function decode(raw) {
+      const parsed = JSON.parse(raw || "[]");
+      if (!Array.isArray(parsed)) return [];
+      const byFp = new Map();
+      for (const item of parsed) {
+        try {
+          const clean = cleanScript(item);
+          const fp = lessonFingerprint(clean);
+          byFp.delete(fp);
+          byFp.set(fp, clean);
+        } catch {}
+      }
+      return [...byFp.values()].slice(-maxSaved);
     }
 
     async function save(rawLesson) {
@@ -159,16 +199,19 @@ ${material.trim().slice(0, 12000)}`;
           if (!storage || typeof storage.setItem !== "function") {
             return {saved: false, reason: "storage-error", lesson, fingerprint, lessons: []};
           }
-          const current = read();
-          const merged = current.filter(item => lessonFingerprint(item) !== fingerprint);
-          merged.push(lesson);
-          const kept = merged.slice(-maxSaved);
-          try {
-            storage.setItem(key, JSON.stringify(kept));
-          } catch {
-            return {saved: false, reason: "storage-error", lesson, fingerprint, lessons: current};
-          }
-          return {saved: true, reason: null, lesson, fingerprint, lessons: kept};
+          const update = previous => {
+            const current = previous === undefined ? read() : decode(previous);
+            const merged = current.filter(item => lessonFingerprint(item) !== fingerprint);
+            merged.push(lesson);
+            const kept = merged.slice(-maxSaved);
+            try {
+              storage.setItem(key, JSON.stringify(kept));
+            } catch {
+              return {saved: false, reason: "storage-error", lesson, fingerprint, lessons: current};
+            }
+            return {saved: true, reason: null, lesson, fingerprint, lessons: kept};
+          };
+          return options.saveBatch ? options.saveBatch(key, storage, update) : update();
         });
       } catch {
         return {
@@ -1384,6 +1427,7 @@ ${material.trim().slice(0, 12000)}`;
 
   /* ---------- scripts written by Claude (multi-tab locked persistence) ---------- */
   const mineStore = createMineStore({
+    saveBatch: saveMineBatch,
     storage: () => { try { return window.localStorage; } catch { return null; } },
     locks: () => { try { return navigator.locks; } catch { return null; } },
   });
