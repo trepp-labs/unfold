@@ -9,6 +9,16 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
   const obj = v => !!v && typeof v === "object";
+  /* CodeMirror and KaTeX arrive after the first screen (js/lazy.js). Runs use(lib) at once if the library is here.
+     Otherwise runs it with null, so the block can show something, then again when the library arrives; fail() if it cannot. */
+  function withLibrary(name, use, fail) {
+    const lazy = U.lazy && U.lazy[name];
+    const lib = lazy ? lazy.now : window[name === "katex" ? "katex" : "CodeMirror"];
+    use(lib || null);
+    if (lib) return;
+    if (lazy) lazy.load().then(use, fail);
+    else fail();
+  }
   /* Short labels from an untrusted array; tolerates {label}/{text} objects written by an AI. */
   function labels(v, max, n) {
     return (Array.isArray(v) ? v : []).slice(0, max)
@@ -188,13 +198,22 @@
     const row = el("div", "uf-math-line");
     row.style.setProperty("--i", i);
     const body = el("div", "uf-math-tex");
-    try {
-      if (!window.katex) throw new Error("no katex");
-      window.katex.render(tex, body, {displayMode: true, throwOnError: false, trust: false, strict: "ignore", maxSize: 20, errorColor: "var(--bad)"});
-    } catch (e) {
+    let slow = 0;
+    const raw = () => {
+      clearTimeout(slow);
       body.textContent = tex;
       body.classList.add("uf-math-raw");
-    }
+    };
+    withLibrary("katex", katex => {
+      /* A line of about the final height, so little moves when KaTeX draws it. If KaTeX is slow, the TeX itself shows. */
+      if (!katex) { body.style.minHeight = "1.95em"; slow = setTimeout(raw, 800); return; }
+      clearTimeout(slow);
+      body.classList.remove("uf-math-raw");
+      try {
+        katex.render(tex, body, {displayMode: true, throwOnError: false, trust: false, strict: "ignore", maxSize: 20, errorColor: "var(--bad)"});
+        body.style.minHeight = "";
+      } catch (e) { raw(); }
+    }, raw);
     row.appendChild(body);
     if (note) {
       const side = el("div", "uf-math-note");
@@ -271,8 +290,7 @@
   const snipStep = n => (n > 1 ? Math.min(70, Math.floor(900 / (n - 1))) : 70);
 
   /* -> one array of [text, style] tokens per line. Plain text when CodeMirror (or the mode) is missing. */
-  function tokens(lines, lang) {
-    const CM = window.CodeMirror;
+  function tokens(CM, lines, lang) {
     if (CM && typeof CM.runMode === "function") {
       try {
         const rows = lines.map(() => []);
@@ -299,20 +317,23 @@
       root.style.setProperty("--n", n);
       const scroll = el("div", "uf-snip-scroll");
       const code = el("div", "uf-snip-code");
-      tokens(b.lines, b.lang || "javascript").forEach((row, i) => {
+      const texts = b.lines.map((_, i) => {
         const line = el("div", "uf-snip-line");
         line.style.setProperty("--i", i);
         const no = el("span", "uf-snip-no", String(i + 1));
         no.setAttribute("aria-hidden", "true");
         line.appendChild(no);
         const text = el("span", "uf-snip-text");
-        row.forEach(tok => {
-          const cls = tok[1] ? String(tok[1]).split(/\s+/).filter(s => /^[a-z][a-z0-9-]*$/.test(s)).map(s => "uf-t-" + s).join(" ") : "";
-          text.appendChild(cls ? el("span", cls, tok[0]) : document.createTextNode(tok[0]));
-        });
         line.appendChild(text);
         code.appendChild(line);
+        return text;
       });
+      withLibrary("codemirror", CM => tokens(CM, b.lines, b.lang || "javascript").forEach((row, i) => {
+        texts[i].replaceChildren(...row.map(tok => {
+          const cls = tok[1] ? String(tok[1]).split(/\s+/).filter(s => /^[a-z][a-z0-9-]*$/.test(s)).map(s => "uf-t-" + s).join(" ") : "";
+          return cls ? el("span", cls, tok[0]) : tok[0];
+        }));
+      }), () => {});
       scroll.appendChild(code);
       root.appendChild(scroll);
       paintMarks(root, b.mark || []);

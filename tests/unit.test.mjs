@@ -1315,3 +1315,57 @@ test("loopback Studio bridge checks origin, forwards only idea and distinguishes
   result = new Response("", {status: 400});
   assert.equal((await post(body)).status, 400);
 });
+
+/* js/lazy.js in a page that records what it adds; settle(name, ok) finishes one download. */
+function createLazyVm() {
+  const added = [], listeners = {};
+  const document = {
+    addEventListener() {},
+    querySelector: () => ({before: node => added.push(node), addEventListener() {}}),
+    head: {append: node => added.push(node)},
+    createElement: tag => ({tag, remove() { this.removed = true; }}),
+  };
+  const context = vm.createContext({
+    window: {Unfold: {demos: []}}, document, location: {search: "?lesson=2", hash: ""}, URLSearchParams, console,
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/lazy.js"), "utf8"), context, {filename: "js/lazy.js"});
+  return {added, listeners, window: context.window, lazy: context.window.Unfold.lazy};
+}
+const tick = () => new Promise(done => setTimeout(done));
+
+test("lazy.js fetches a library once, in order, and exposes it only when every part is in", async () => {
+  const {added, window, lazy} = createLazyVm();
+  assert.equal(added.length, 0, "Nothing may load before a step or the load event asks for it");
+  const first = lazy.codemirror.load();
+  assert.equal(lazy.codemirror.load(), first);
+  const scripts = added.filter(node => node.tag === "script");
+  assert.deepEqual(scripts.map(node => node.src.replace("vendor/codemirror/", "")).slice(0, 3), ["codemirror.js", "runmode.js", "mode/javascript.js"]);
+  assert.ok(scripts.every(node => node.async === false), "Modes must run after codemirror.js");
+  window.CodeMirror = {};
+  added.slice(0, -1).forEach(node => node.onload());
+  await tick();
+  assert.equal(lazy.codemirror.now, null, "CodeMirror is not ready until its last mode is");
+  added.at(-1).onload();
+  assert.equal(await first, window.CodeMirror);
+  assert.equal(lazy.codemirror.now, window.CodeMirror);
+  for (const node of added) assert.ok(fs.existsSync(path.join(ROOT, node.src || node.href)), `${node.src || node.href} is missing`);
+});
+
+test("lazy.js tries a failed library again, and still warms KaTeX when CodeMirror fails", async () => {
+  const {added, listeners, lazy} = createLazyVm();
+  listeners.load();
+  added[1].onerror();
+  await tick();
+  assert.equal(added[1].removed, true);
+  assert.equal(lazy.codemirror.now, null);
+  assert.ok(added.some(node => /katex\.min\.js$/.test(node.src || "")), "KaTeX must not wait on CodeMirror");
+  const before = added.length;
+  lazy.codemirror.load().catch(() => {});
+  assert.ok(added.length > before, "The next step that needs CodeMirror must try again");
+});
+
+test("index.html loads neither library up front", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.doesNotMatch(html, /(?:src|href)="vendor\//);
+});
