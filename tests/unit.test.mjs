@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import './diff-walkthrough.test.mjs';
+import {analyzeDiff, reviewBrief} from "../js/diff-risk.js";
+import {parseDiff, diffToLesson, install} from "../js/diff-walkthrough.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,12 +12,13 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function createUnfoldVm() {
+function createUnfoldVm({ indexedDB } = {}) {
   const windowObj = {
     matchMedia: () => ({ matches: false }),
     location: { protocol: "https:", hostname: "trepp-labs.github.io", origin: "https://trepp-labs.github.io", pathname: "/unfold/", search: "", hash: "" },
   };
   const context = vm.createContext({
+    indexedDB,
     window: windowObj,
     matchMedia: windowObj.matchMedia,
     location: windowObj.location,
@@ -404,6 +407,73 @@ function createSharedLocks(delayMs = 0) {
     },
   };
 }
+
+test("a batch save replaces malformed lesson JSON and subsequent saves work", async () => {
+  const U = createUnfoldVm();
+  const storage = createSharedStorage({ "unfold.v2.mine": "[{" });
+  const store = U.generation.createMineStore({
+    storage, locks: createSharedLocks(),
+    saveBatch: (key, storage, update) => update(storage.getItem(key)),
+  });
+  assert.equal(store.read().length, 0);
+  assert.equal((await store.save(makeLesson("A"))).saved, true);
+  assert.deepEqual(JSON.parse(storage.getItem(store.key)).map(l => l.title), ["A"]);
+  assert.equal((await store.save(makeLesson("B"))).saved, true);
+  assert.deepEqual(Array.from(store.read(), l => l.title), ["A", "B"]);
+});
+
+function createBatchDatabase() {
+  const batches = new Map();
+  const db = {
+    close() {},
+    transaction() {
+      const tx = {
+        objectStore: () => ({
+          get(key) {
+            const request = { result: batches.get(key) };
+            queueMicrotask(() => {
+              request.onsuccess();
+              tx.oncomplete();
+            });
+            return request;
+          },
+          put(value, key) { batches.set(key, value); },
+        }),
+        abort() { tx.onabort(); },
+      };
+      return tx;
+    },
+  };
+  return {
+    open() {
+      const request = { result: db };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+}
+
+test("clearing saved lessons after the first batch does not restore the deleted lesson", async () => {
+  const { createMineStore, saveMineBatch } = createUnfoldVm({ indexedDB: createBatchDatabase() }).generation;
+  const storage = createSharedStorage();
+  const store = createMineStore({ storage, locks: createSharedLocks(), saveBatch: saveMineBatch });
+  assert.equal((await store.save(makeLesson("A"))).saved, true);
+  storage.removeItem(store.key);
+  assert.equal((await store.save(makeLesson("B"))).saved, true);
+  assert.deepEqual(JSON.parse(storage.getItem(store.key)).map(l => l.title), ["B"]);
+});
+
+test("concurrent batch saves bridge a second tab's stale lesson array", async () => {
+  const { createMineStore, saveMineBatch } = createUnfoldVm({ indexedDB: createBatchDatabase() }).generation;
+  const locks = createSharedLocks();
+  const tab = storage => createMineStore({ storage, locks, saveBatch: saveMineBatch });
+  const seed = { "unfold.v2.mine": "[]" };
+  const tabA = tab(createSharedStorage(seed));
+  const tabB = tab(createSharedStorage(seed));
+  const [a, b] = await Promise.all([tabA.save(makeLesson("A")), tabB.save(makeLesson("B"))]);
+  assert.ok(a.saved && b.saved);
+  assert.deepEqual(Array.from(tabB.read(), l => l.title), ["A", "B"]);
+});
 
 test("P1-27: two tabs saving lessons without reloading preserve both lessons in both save orders and overlapping saves", async () => {
   const U = createUnfoldVm();
@@ -1058,4 +1128,100 @@ test("Swipe: a quick sideways flick steps; taps, slow drags and vertical scrolli
   assert.equal(swipeCommand(-90, 80, 200), null, "diagonal scroll");
   assert.equal(swipeCommand(5, -300, 200), null, "vertical scroll");
   assert.equal(swipeCommand(-200, 0, 900), null, "slow drag");
+});
+
+test("risk radar identifies governance files, renames and the inclusive churn boundary", () => {
+  const locked = [".github/workflows/build.yml", "AGENTS.md", "docs/CLAUDE.md", "skills/a/SKILL.md",
+    "factory/merge-policy.json", "factory/approvers.json"];
+  assert.deepEqual(analyzeDiff(locked.map(path => ({path}))).map(r => r.path), locked);
+  assert.deepEqual(analyzeDiff([{file: "notes.md", from: "AGENTS.md"}]).map(r => r.path), ["AGENTS.md"]);
+  assert.deepEqual(analyzeDiff([{path: "docs/AGENTS.md.bak"}, {path: "a.txt", additions: 99, deletions: 100}]), []);
+  const risks = analyzeDiff([{path: "b.txt", additions: 99, deletions: 101}]);
+  assert.equal(risks.length, 1);
+  assert.match(reviewBrief(risks), /High churn .*200 changed lines/);
+});
+
+test("risk radar matches tests per source and ignores deleted tests", () => {
+  const files = ["src/cart.js", "server/pay.py", "lib/tax.ts", "js/view.js", "tests/cart.test.js",
+    "tests/test_pay.py", "lib/tax.spec.ts", "tests/other.js", "docs/help.md"].map(path => ({path}));
+  assert.deepEqual(analyzeDiff(files).map(r => r.path), ["js/view.js"]);
+  files.push({path: "js/view.test.js", status: "deleted"});
+  assert.equal(analyzeDiff(files).length, 1);
+  files.push({path: "js/view.test.js"});
+  assert.deepEqual(analyzeDiff(files), []);
+  assert.match(reviewBrief([]), /No risk signals detected/);
+  assert.deepEqual(analyzeDiff([{path: "src/app.js"}, {path: "tests/app.js"}]), []);
+  assert.deepEqual(analyzeDiff([{path: "src/test-utils.js"}, {path: "lib/rate.js"}, {path: "tests/rate_test.go"}]), []);
+  assert.deepEqual(analyzeDiff([{path: "docs/authors.md"}]), []);
+});
+
+test("security checks scan paths and edits, excluding context, sections and private text", () => {
+  for (const term of ["auth", "crypto", "token", "cookie", "CSRF", "symlink", "exec", "spawn", "innerHTML"]) {
+    for (const sign of ["+", "-"]) {
+      const risks = analyzeDiff([{path: "app.txt", hunks: [{lines: [sign + term + "(PRIVATE_VALUE)"]}]}]);
+      assert.equal(risks.length, 1, term);
+      assert.match(risks[0].label, /Security/);
+      assert.doesNotMatch(JSON.stringify(risks) + reviewBrief(risks), /PRIVATE_VALUE/);
+    }
+  }
+  assert.deepEqual(analyzeDiff([{path: "a.txt", hunks: [{section: "auth", lines: [" token", "+hello"]}]}]), []);
+  assert.match(reviewBrief(analyzeDiff([{path: "auth.js"}])), /expired credential/);
+});
+
+test("combined diffs warn about missing coverage without exposing patch text", () => {
+  const U = createUnfoldVm();
+  install(U);
+  const steps = parseDiff("diff --cc app.py\n--- a/app.py\n+++ b/app.py\n@@@ -1 -1 +1 @@@ PRIVATE_SECTION\n++PRIVATE_LINE");
+  const lesson = U.generation.cleanScript(diffToLesson(steps));
+  const review = U.diffReview.lessonReview(lesson);
+  assert.equal(review.count, 0);
+  assert.equal(review.unreadableCount, 1);
+  assert.match(review.markdown, /1 file could not be read in full. Missing lines were not checked/);
+  assert.doesNotMatch(review.markdown, /No risk signals detected/);
+  assert.equal(reviewBrief(analyzeDiff(steps)), review.markdown);
+  assert.doesNotMatch(JSON.stringify(review) + U.generation.questionContext(lesson, 1, review.markdown), /PRIVATE_/);
+
+  const elements = {};
+  const host = {replaceChildren() {}, append() {}};
+  const document = {createElement(tag) { return elements[tag] = {append() {}, setAttribute() {}}; }};
+  vm.runInNewContext(`(${U.diffReview.renderReview})(host, review)`, {document, host, review});
+  assert.match(elements.summary.textContent, /Partial scan/);
+  assert.doesNotMatch(elements.summary.textContent, /No signals/);
+  assert.ok(U.share.standaloneHtml(lesson).includes(JSON.stringify(review).replaceAll("&", "\\u0026")));
+
+  const cut = parseDiff("--- a/src/main.js\n+++ b/src/main.js\n@@ -1,2 +1,2 @@\n PRIVATE_CONTEXT");
+  const mixed = reviewBrief(analyzeDiff([...steps, ...cut]));
+  assert.match(mixed, /2 files could not be read in full/);
+  assert.match(mixed, /Code without matching tests/);
+  assert.doesNotMatch(mixed, /PRIVATE_/);
+});
+
+test("review brief is deterministic, file-anchored and private across ask and offline export", () => {
+  const U = createUnfoldVm();
+  install(U);
+  const path = "src/</script><img src=x onerror=alert(1)>.js";
+  const text = [`--- a/${path}`, `+++ b/${path}`, "@@ -1,2 +1,2 @@ PRIVATE_SECTION",
+    " PRIVATE_CONTEXT", "-PRIVATE_OLD", "+node.innerHTML = PRIVATE_NEW"].join("\n");
+  const steps = parseDiff(text);
+  const lesson = U.generation.cleanScript(diffToLesson(steps));
+  const brief = reviewBrief(analyzeDiff(steps));
+  assert.equal(U.diffReview.lessonReview(lesson).markdown, brief);
+  assert.match(brief, /Failure-Check & Review Brief/);
+  assert.match(brief, /Name the check that would prove this failed:\n- \[ \]/);
+  assert.ok(brief.includes(path));
+  assert.match(brief, /inert text/);
+  assert.doesNotMatch(brief, /PRIVATE_|node\.innerHTML/);
+  for (let i = 0; i < lesson.beats.length; i++) {
+    const ask = U.generation.questionContext(lesson, i, text + brief);
+    assert.doesNotMatch(ask, /PRIVATE_|node\.innerHTML|inert text/);
+  }
+  const html = U.share.standaloneHtml(lesson);
+  assert.match(html, /Risk & Failure Checks/);
+  assert.equal(html.match(/<\/script>/gi).length, 2);
+  assert.doesNotMatch(html, /<img/i);
+  assert.doesNotMatch(html.split("<script>").at(-1), /\.innerHTML\s*=/);
+  const many = analyzeDiff([...Array.from({length: 10}, (_, i) => ({path: `src/f${i}.js`})), {path: "AGENTS.md"}]);
+  assert.equal(reviewBrief(many).split("- [ ]").length - 1, 8);
+  assert.match(reviewBrief(many), /AGENTS.md/);
+  assert.doesNotMatch(reviewBrief(analyzeDiff([{path: "src/a`\n# fake.js"}])), /\n# fake/);
 });

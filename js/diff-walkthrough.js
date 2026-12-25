@@ -1,6 +1,9 @@
 /* Diff walkthrough: parses a unified git diff and turns it into a playable lesson, one step per file.
    Pasted diffs are untrusted, so everything reaches the page through textContent. */
 
+import {analyzeDiff, incompleteFile, reviewBrief} from "./diff-risk.js";
+import {renderReview} from "./export-deck.js";
+
 export const DIFF_LIMIT = 256 * 1024;
 const FILE_LIMIT = 200;
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
@@ -242,7 +245,16 @@ index 0000000..62a73bf
 `;
 
 /* ---------- block and dialog ---------- */
+function lessonReview(lesson) {
+  const files = lesson.beats.flatMap(beat => beat.do ?? [])
+    .map(action => action?.show).filter(block => block?.type === "diff");
+  if (!files.length) return null;
+  const risks = analyzeDiff(files);
+  return {count: risks.length, unreadableCount: risks.unreadableCount ?? 0, markdown: reviewBrief(risks)};
+}
+
 export function install(U) {
+  U.diffReview = {lessonReview, renderReview};
   const {el, str} = U.util;
   const lineNumber = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
@@ -312,7 +324,7 @@ export function install(U) {
       if (!steps.length) return {message: "No diff found. Paste the output of git diff, starting at “diff --git”."};
       if (steps.length > FILE_LIMIT) return {message: `That diff has ${steps.length} files. The limit is ${FILE_LIMIT}.`};
       const total = key => steps.reduce((sum, step) => sum + step[key], 0);
-      const partial = steps.filter(step => /cut short|cannot read/.test(step.note)).length;
+      const partial = steps.filter(incompleteFile).length;
       return {steps, message: `${plural(steps.length, "file")}, ${total("added")} added, ${total("removed")} removed.` +
         (partial ? ` ${plural(partial, "file")} could not be read in full.` : "")};
     }

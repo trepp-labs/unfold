@@ -262,6 +262,19 @@ async function launchChrome() {
   return cdp;
 }
 
+// A valid import closes the dialog after saving and loading the lesson.
+// A background tab can defer the close event until it renders again.
+const importAndWait = `await new Promise(resolve => {
+  const dialog = document.getElementById("ufNewDialog");
+  const observer = new MutationObserver(() => {
+    if (dialog.open) return;
+    observer.disconnect();
+    resolve();
+  });
+  observer.observe(dialog, {attributes: true, attributeFilter: ["open"]});
+  document.getElementById("ufImportPlay").click();
+});`;
+
 async function run() {
   const started = Date.now();
   const { server, baseUrl, probeHits } = await startServer();
@@ -503,8 +516,7 @@ async function run() {
         ]
       };
       document.getElementById("ufNewImport").value = JSON.stringify(validLesson);
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 150));
+      ${importAndWait}
       const dialogClosed = !document.getElementById("ufNewDialog").open;
       const title = document.getElementById("ufTitle").textContent;
       const count = document.getElementById("ufCount").textContent;
@@ -599,8 +611,7 @@ async function run() {
           { say: "Three", do: [{ show: { type: "callout", text: "Done" } }] }
         ]
       });
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 120));
+      ${importAndWait}
       const toxicTitle = document.getElementById("ufTitle").textContent;
 
       // Hostile beat-0 run + delete self.fetch bypass
@@ -623,8 +634,7 @@ async function run() {
         ]
       };
       document.getElementById("ufNewImport").value = JSON.stringify(hostile);
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 300));
+      ${importAndWait}
       const consoleBeforeManualRun = document.querySelector(".uf-ed-out")?.textContent || "";
       const savedMine = JSON.parse(localStorage.getItem("unfold.v2.mine") || "[]");
       const anyPersistedRun = savedMine.some(s => (s.beats || []).some(b => (b.do || []).some(a => a.run != null)));
@@ -806,8 +816,7 @@ async function run() {
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { copied = t; } } });
         document.getElementById("ufNewQuestion").click();
         document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(roundTripLesson))};
-        document.getElementById("ufImportPlay").click();
-        await new Promise(r => setTimeout(r, 200));
+        ${importAndWait}
         await window.Unfold.engine.step(${at - 1}, false);
         document.getElementById("ufShare").click();
         await new Promise(r => setTimeout(r, 200));
@@ -951,8 +960,7 @@ async function run() {
       await cdp.evaluate(`(async () => {
         document.getElementById("ufNewQuestion").click();
         document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(lessonA))};
-        document.getElementById("ufImportPlay").click();
-        await new Promise(r => setTimeout(r, 200));
+        ${importAndWait}
       })()`);
 
       // Tab B must receive "Made in tab A" via storage event without interrupting active lesson, step, or focus
@@ -973,8 +981,7 @@ async function run() {
       await tabB.evaluate(`(async () => {
         document.getElementById("ufNewQuestion").click();
         document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(lessonB))};
-        document.getElementById("ufImportPlay").click();
-        await new Promise(r => setTimeout(r, 200));
+        ${importAndWait}
       })()`);
 
       await cdp.evaluate(`new Promise(r => setTimeout(r, 150))`);
@@ -1011,18 +1018,26 @@ async function run() {
           { say: "Race B step three.", do: [{ show: { type: "callout", text: "End B." } }] }
         ]
       };
-      await Promise.all([
-        cdp.evaluate(`(async () => {
-          document.getElementById("ufNewQuestion").click();
-          document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(raceA))};
-          document.getElementById("ufImportPlay").click();
-        })()`),
-        tabB.evaluate(`(async () => {
-          document.getElementById("ufNewQuestion").click();
-          document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(raceB))};
-          document.getElementById("ufImportPlay").click();
-        })()`),
-      ]);
+      // Queue both imports behind the same lock so even a slow tab contends.
+      await cdp.evaluate(`new Promise(ready => {
+        navigator.locks.request("unfold.v2.mine", () => new Promise(release => {
+          window.releaseSaveLock = release;
+          ready();
+        }));
+      })`);
+      const importRace = (tab, lesson) => tab.evaluate(`(() => {
+        document.getElementById("ufNewQuestion").click();
+        document.getElementById("ufNewImport").value = ${JSON.stringify(JSON.stringify(lesson))};
+        document.getElementById("ufImportPlay").click();
+      })()`);
+      try {
+        await Promise.all([importRace(cdp, raceA), importRace(tabB, raceB)]);
+        const queued = await cdp.evaluate(`navigator.locks.query().then(state =>
+          state.pending.filter(lock => lock.name === "unfold.v2.mine").length)`);
+        assert.equal(queued, 2, "Both imports must be waiting for the lesson lock");
+      } finally {
+        await cdp.evaluate("window.releaseSaveLock()");
+      }
       const afterRace = await cdp.evaluate(`(async () => {
         const deadline = Date.now() + 3000;
         while (Date.now() < deadline) {
@@ -1057,8 +1072,7 @@ async function run() {
         };
         document.getElementById("ufNewQuestion").click();
         document.getElementById("ufNewImport").value = JSON.stringify(sessionLesson);
-        document.getElementById("ufImportPlay").click();
-        await new Promise(r => setTimeout(r, 200));
+        ${importAndWait}
         const notice = document.getElementById("ufSaveNotice");
         return {
           title: document.getElementById("ufTitle").textContent,
@@ -1127,8 +1141,7 @@ async function run() {
       const mdBadge = badge?.textContent || "";
       const mdPreviewText = preview?.textContent || "";
 
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 200));
+      ${importAndWait}
       const importedTitle = document.getElementById("ufTitle").textContent;
       const importedCount = document.getElementById("ufCount").textContent;
       const dialogClosed = !document.getElementById("ufNewDialog").open;
@@ -1239,8 +1252,7 @@ async function run() {
       };
       document.getElementById("ufNewQuestion").click();
       document.getElementById("ufNewImport").value = JSON.stringify(xssLesson);
-      document.getElementById("ufImportPlay").click();
-      await new Promise(r => setTimeout(r, 200));
+      ${importAndWait}
 
       const blobs = [];
       const origCreate = URL.createObjectURL;
@@ -1490,11 +1502,15 @@ async function run() {
     }
 
     const payload = "</script><img src=x onerror=window.__xss=1>";
-    const hostileDiff = Array.from({ length: 150 }, (_, i) => [
-      `diff --git a/f${i}.html b/f${i}.html`, `--- a/f${i}.html`, `+++ b/f${i}.html`,
-      `@@ -1,2 +1,2 @@ ${payload}`, " <body>", "-old", `+${payload}`,
-      "@@ -9 +9,2 @@", " tail", `+${"long".repeat(80)}`,
-    ].join("\n")).join("\n");
+    const hostilePath = "src/" + "wide".repeat(40) + payload + ".js";
+    const hostileDiff = Array.from({ length: 150 }, (_, i) => {
+      const file = ["f0.html", ".github/workflows/ci.yml", hostilePath][i] ?? `f${i}.html`;
+      return [
+        `diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`,
+        `@@ -1,2 +1,2 @@ ${payload}`, " <body>", i === 0 ? "-exec(PRIVATE_COMMAND)" : "-old", `+${payload}`,
+        "@@ -9 +9,2 @@", " tail", `+${"long".repeat(80)}`,
+      ].join("\n");
+    }).join("\n");
     const hostileDeck = await cdp.evaluate(`(async () => {
       document.getElementById("ufDiff").click();
       const field = document.getElementById("ufDiffText");
@@ -1534,6 +1550,37 @@ async function run() {
     assert.deepEqual(hostileDeck.spoken, ["f0.html changes: 2 lines added and 1 line removed across 2 hunks."]);
     assert.equal(hostileDeck.overflow, false, "A 150-file diff must not widen the page at 1280px");
 
+    const readReview = `(async () => {
+      const details = document.querySelector(".uf-review");
+      const collapsed = !details.open;
+      details.querySelector("summary").click();
+      let copied;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { copied = text; } } });
+      await details.querySelector("button").click();
+      return {
+        collapsed, open: details.open, copied, matches: copied === details.querySelector("pre").textContent,
+        overflow: document.documentElement.scrollWidth > innerWidth || details.scrollWidth > details.clientWidth ||
+          details.querySelector("pre").scrollWidth > details.querySelector("pre").clientWidth,
+        images: details.querySelectorAll("img").length,
+      };
+    })()`;
+    const review = await cdp.evaluate(readReview);
+    assert.ok(review.collapsed && review.open && review.matches, "Expand the strip and copy its exact Markdown");
+    assert.equal(review.overflow, false);
+    assert.equal(review.images, 0);
+    assert.match(review.copied, /Locked .*governance/);
+    assert.match(review.copied, /Code without matching tests/);
+    assert.match(review.copied, /Security surface/);
+    assert.ok(review.copied.includes(hostilePath));
+    assert.doesNotMatch(review.copied, /PRIVATE_COMMAND|longlong/);
+    const selected = await cdp.evaluate(`(async () => {
+      navigator.clipboard.writeText = async () => { throw new Error("Clipboard unavailable"); };
+      await document.querySelector(".uf-review button").click();
+      const text = window.getSelection().toString();
+      window.getSelection().removeAllRanges();
+      return text;
+    })()`);
+    assert.equal(selected, review.copied);
     const diffExportPath = path.join(os.tmpdir(), `unfold-diff-${Date.now()}.html`);
     fs.writeFileSync(diffExportPath, hostileDeck.html, "utf8");
     const diffTab = await cdp.openTab("about:blank");
@@ -1545,6 +1592,7 @@ async function run() {
       for (const width of [1280, 390]) {
         await diffTab.setViewport(width, 844, width === 390);
         await diffTab.navigate(`file://${diffExportPath}?step=2`);
+        assert.deepEqual(await diffTab.evaluate(readReview), review, `Offline brief at ${width}px`);
         const page = await diffTab.evaluate(`({
           xss: !!window.__xss, imgs: document.images.length, scripts: document.scripts.length,
           hunks: document.querySelectorAll(".diff .at").length,
@@ -1576,6 +1624,7 @@ async function run() {
       return { overflow, short };
     })()`);
     assert.deepEqual(diffMobile, { overflow: false, short: [] });
+    assert.equal(await cdp.evaluate('document.querySelector(".uf-review pre").scrollWidth <= document.querySelector(".uf-review pre").clientWidth'), true);
     if (screenshotDir) {
       await cdp.screenshot(path.join(screenshotDir, "mobile-390-diff.png"));
       await cdp.evaluate(`document.querySelector(".uf-bar").scrollIntoView({ block: "end" })`);
@@ -1609,6 +1658,7 @@ async function run() {
       await window.Unfold.engine.step(2, false);
       return { scrolled, afterNext: board.scrollTop };
     })()`);
+    assert.match(await cdp.evaluate('document.querySelector(".uf-review summary").textContent'), /No signals/);
     assert.ok(scrollCheck.scrolled > 0, `First long diff file did not scroll: ${JSON.stringify(scrollCheck)}`);
     assert.equal(scrollCheck.afterNext, 0, `Second long diff file did not reset scroll to top: ${JSON.stringify(scrollCheck)}`);
     console.log("PASS [19/19] Diff walkthrough: sample, 150-file hostile paste, keys, narration, offline export, scroll-reset, 1280px and 390px fit");
