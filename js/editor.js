@@ -1,4 +1,5 @@
-/* Unfold v2 editor: a CodeMirror 5 pane with a tab bar and a console. The lesson types into it; the viewer can edit and run. */
+/* Unfold v2 editor: a CodeMirror 5 pane with a tab bar and a console. The lesson types into it; the viewer can edit and run.
+   CodeMirror arrives after the first screen (js/lazy.js). Until then, or if it cannot load, the lesson plays in a plain view. */
 (function () {
   "use strict";
   const U = window.Unfold;
@@ -88,8 +89,6 @@
   }
 
   U.createEditor = function (hostEl) {
-    const CM = window.CodeMirror;
-
     /* ---------- DOM ---------- */
     const root = el("div", "uf-ed");
     const tabs = el("div", "uf-ed-tabs");
@@ -127,45 +126,115 @@
     let animTok = 0, anim = null;
     let runId = 0, job = null, lastExpr = null;
 
-    const cm = CM(code, {
-      value: "", mode: "javascript", theme: "unfold",
-      lineNumbers: true, readOnly: "nocursor", tabSize: 2, indentUnit: 2, indentWithTabs: false,
-      lineWrapping: true, cursorBlinkRate: 530, viewportMargin: 30, undoDepth: 200,
-      screenReaderLabel: "Code editor",
-      extraKeys: {
-        Tab(c) { if (c.somethingSelected()) c.indentSelection("add"); else c.replaceSelection("  ", "end"); },
-        "Shift-Tab": "indentLess",
-        "Ctrl-Enter"() { pressRun(); },
-        "Cmd-Enter"() { pressRun(); },
-        Esc(c) { c.getInputField().blur(); }
-      }
-    });
+    /* ---------- plain view: the code before CodeMirror is here ---------- */
+    let cm = null;
+    let draft = "", plainCursor = null, markLines = [];
+    const plain = el("div", "uf-ed-plain");
+    /* Same metrics as the CodeMirror theme in editor.css, so nothing moves when it takes over. */
+    Object.assign(plain.style, {height: "100%", overflow: "auto", padding: "10px 0", boxSizing: "border-box",
+      background: "linear-gradient(90deg, transparent 47px, var(--rule) 47px 48px, transparent 48px)",
+      font: "14px/1.6 var(--mono)", fontVariantLigatures: "none", fontFeatureSettings: '"liga" 0, "calt" 0'});
+    code.append(plain);
 
-    cm.getInputField().setAttribute("aria-describedby", keysHelp.id);
-    /* During a lesson the editor must never scroll the page, only itself. */
-    cm.on("scrollCursorIntoView", (c, e) => { if (!editable) e.preventDefault(); });
-    cm.on("change", (c, ch) => {
-      if (ch.origin === LESSON || ch.origin === "setValue") return;
-      if (!dirty) { dirty = true; showNote(); }
-    });
-    const followCursor = () => { if (anim) return; setActive(editable && cm.hasFocus() && !cm.somethingSelected() ? cm.getCursor().line : null); };
-    cm.on("cursorActivity", followCursor);
-    cm.on("focus", followCursor);
-    cm.on("blur", followCursor);
+    function drawPlain() {
+      let at = 0;
+      plain.replaceChildren(...draft.split("\n").map((text, i) => {
+        const row = el("div", markLines.includes(i + 1) ? "uf-ed-mark" : "");
+        Object.assign(row.style, {position: "relative", minHeight: "1.6em", padding: "0 16px 0 60px", whiteSpace: "pre-wrap", overflowWrap: "break-word"});
+        const no = el("span", "", String(i + 1));
+        no.setAttribute("aria-hidden", "true");
+        Object.assign(no.style, {position: "absolute", left: "0", width: "37px", textAlign: "right", color: "var(--faint)", fontSize: "12.5px", lineHeight: "22.4px", userSelect: "none"});
+        const col = plainCursor == null ? -1 : plainCursor - at;
+        if (col >= 0 && col <= text.length) row.append(no, text.slice(0, col), el("span", "uf-ed-cursor"), text.slice(col));
+        else row.append(no, text);
+        at += text.length + 1;
+        return row;
+      }));
+    }
+    /* Scrolls only the plain view, never the page. */
+    function showPlainLine(n) {
+      const row = plain.children[n];
+      if (!row) return;
+      const top = row.offsetTop - plain.offsetTop;
+      plain.scrollTop = clampScroll(plain.scrollTop, top + row.offsetHeight + 60 - plain.clientHeight, top - 60);
+    }
+    const clampScroll = (now, low, high) => Math.min(Math.max(now, low), Math.max(low, high));
+    const lineAt = index => draft.slice(0, index).split("\n").length - 1;
+
+    /* ---------- one set of edits for both views ---------- */
+    const batch = fn => cm ? cm.operation(fn) : fn();
+    const textNow = () => cm ? cm.getValue() : draft;
+    function put(from, to, text) {
+      if (cm) cm.replaceRange(text, cm.posFromIndex(from), cm.posFromIndex(to), LESSON);
+      else { draft = draft.slice(0, from) + text + draft.slice(to); drawPlain(); }
+    }
+    function reveal(index) {
+      if (cm) cm.scrollIntoView(cm.posFromIndex(index), 60);
+      else showPlainLine(lineAt(index));
+    }
+
+    /* Swaps CodeMirror in with the same text, marks and scroll position. Safe in the middle of an edit. */
+    function attach(CM) {
+      if (cm || !CM) return;
+      const top = plain.scrollTop;
+      plain.remove();
+      cm = CM(code, {
+        value: draft, mode: LANGS[lang].mode, theme: "unfold",
+        lineNumbers: true, readOnly: editable ? false : "nocursor", tabSize: 2, indentUnit: 2, indentWithTabs: false,
+        lineWrapping: true, cursorBlinkRate: 530, viewportMargin: 30, undoDepth: 200,
+        screenReaderLabel: "Code editor",
+        extraKeys: {
+          Tab(c) { if (c.somethingSelected()) c.indentSelection("add"); else c.replaceSelection("  ", "end"); },
+          "Shift-Tab": "indentLess",
+          "Ctrl-Enter"() { pressRun(); },
+          "Cmd-Enter"() { pressRun(); },
+          Esc(c) { c.getInputField().blur(); }
+        }
+      });
+
+      cm.getInputField().setAttribute("aria-describedby", keysHelp.id);
+      /* During a lesson the editor must never scroll the page, only itself. */
+      cm.on("scrollCursorIntoView", (c, e) => { if (!editable) e.preventDefault(); });
+      cm.on("change", (c, ch) => {
+        if (ch.origin === LESSON || ch.origin === "setValue") return;
+        if (!dirty) { dirty = true; showNote(); }
+      });
+      const followCursor = () => { if (anim) return; setActive(editable && cm.hasFocus() && !cm.somethingSelected() ? cm.getCursor().line : null); };
+      cm.on("cursorActivity", followCursor);
+      cm.on("focus", followCursor);
+      cm.on("blur", followCursor);
+      paintMarks();
+      cm.scrollTo(0, top);
+      showLive();
+    }
+    /* Called when a step needs the editor. The step never waits for it. */
+    function need() {
+      if (cm) return;
+      if (!U.lazy) return attach(window.CodeMirror);
+      if (U.lazy.codemirror.now) return attach(U.lazy.codemirror.now);
+      U.lazy.codemirror.load().then(attach, () => {});
+    }
     runBtn.addEventListener("click", pressRun);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => cm.refresh());
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => cm?.refresh());
     if (window.ResizeObserver) {
       let w = 0, h = 0;
       new ResizeObserver(() => {
         const nw = code.clientWidth, nh = code.clientHeight;
         if (nw === w && nh === h) return;
         w = nw; h = nh;
-        if (nw && nh) cm.refresh();
+        if (nw && nh) cm?.refresh();
       }).observe(code);
     }
 
     /* ---------- small helpers ---------- */
     function showNote() { noteEl.hidden = !(editable && dirty); }
+    /* The plain view cannot be typed in, so it is never offered as a sandbox. */
+    function showLive() {
+      const live = editable && !!cm;
+      chip.textContent = live ? "YOUR SANDBOX" : "LESSON";
+      chip.classList.toggle("uf-ed-chip-live", live);
+      root.classList.toggle("uf-ed-live", live);
+    }
     function canRun() { return lang === "javascript"; }
     function showRun() {
       runBtn.hidden = !canRun();
@@ -181,7 +250,7 @@
       if (next && next !== lang) {
         const ran = canRun();
         lang = next;
-        cm.setOption("mode", LANGS[lang].mode);
+        cm?.setOption("mode", LANGS[lang].mode);
         if (ran !== canRun()) { stopRun(); out.textContent = ""; lastExpr = null; }   // output from another language is stale
       }
       if (!fileGiven) file = "main." + LANGS[lang].ext;
@@ -191,12 +260,22 @@
       showRun();
     }
     function setActive(n) {
+      if (!cm) return;
       if (activeLine) { cm.removeLineClass(activeLine, "background", "uf-ed-active"); activeLine = null; }
       if (n != null && n >= 0 && n < cm.lineCount()) activeLine = cm.addLineClass(n, "background", "uf-ed-active");
     }
     function clearMarks() {
+      markLines = [];
       marks.forEach(h => { cm.removeLineClass(h, "background", "uf-ed-mark"); cm.removeLineClass(h, "gutter", "uf-ed-mark-g"); });
       marks = [];
+    }
+    function paintMarks() {
+      if (!cm) return drawPlain();
+      markLines.forEach(v => {
+        const h = cm.addLineClass(v - 1, "background", "uf-ed-mark");
+        cm.addLineClass(h, "gutter", "uf-ed-mark-g");
+        marks.push(h);
+      });
     }
     function clearTint() {
       tintTok++;
@@ -204,11 +283,12 @@
       tints = [];
     }
     function tint(a, b, ctx) {
+      if (!cm) return;
       clearTint();
       for (let l = a; l <= b && l < cm.lineCount(); l++) tints.push(cm.addLineClass(l, "background", "uf-ed-tint"));
       const t = tintTok;
       /* Only removes a class from these line handles; the fade itself is CSS. */
-      setTimeout(() => { if (t === tintTok) cm.operation(clearTint); }, T_TINT / ((ctx && ctx.speed) || 1));
+      setTimeout(() => { if (t === tintTok) batch(clearTint); }, T_TINT / ((ctx && ctx.speed) || 1));
     }
     /* Stops whatever edit animation is in flight and removes its cursor and marks at once. */
     function abortAnim() {
@@ -221,56 +301,63 @@
     async function applyEdit(e, ctx) {
       const my = abortAnim();
       setTab(e.file, e.lang);
-      const to = norm(e.to), cur = cm.getValue();
-      cm.operation(() => { clearMarks(); clearTint(); });
+      const to = norm(e.to), cur = textNow();
+      batch(() => { clearMarks(); clearTint(); });
       dirty = false; showNote();
-      if (cur === to) { cm.clearHistory(); return; }
+      if (cur === to) { if (cm) cm.clearHistory(); else drawPlain(); return; }
       const d = diff(cur, to);
-      let from = cm.posFromIndex(d.p);
 
       if (!util.moving(ctx)) {
-        cm.operation(() => {
-          cm.replaceRange(d.newMid, from, cm.posFromIndex(d.p + d.oldMid.length), LESSON);
-          cm.scrollIntoView(cm.posFromIndex(d.p + d.newMid.length), 60);
+        batch(() => {
+          put(d.p, d.p + d.oldMid.length, d.newMid);
+          reveal(d.p + d.newMid.length);
         });
-        cm.clearHistory();
+        cm?.clearHistory();
         return;
       }
 
       const st = {cur: null, sel: null, done: false, stop: null};
-      const cursorAt = pos => {
-        if (st.cur) st.cur.clear();
-        st.cur = cm.setBookmark(pos, {widget: el("span", "uf-ed-cursor"), insertLeft: true});
-        setActive(pos.line);
-        cm.scrollIntoView(pos, 60);
+      const cursorAt = index => {
+        if (cm) {
+          const pos = cm.posFromIndex(index);
+          if (st.cur) st.cur.clear();
+          st.cur = cm.setBookmark(pos, {widget: el("span", "uf-ed-cursor"), insertLeft: true});
+          setActive(pos.line);
+        } else { plainCursor = index; drawPlain(); }
+        reveal(index);
       };
       st.stop = () => {
         if (st.done) return;
         st.done = true;
-        cm.operation(() => {
+        plainCursor = null;
+        if (!cm) drawPlain();
+        batch(() => {
           if (st.cur) { st.cur.clear(); st.cur = null; }
           if (st.sel) { st.sel.clear(); st.sel = null; }
           setActive(null);
         });
         if (anim === st) anim = null;
-        cm.clearHistory();
+        cm?.clearHistory();
       };
       const gone = () => st.done || my !== animTok || util.dead(ctx);
       anim = st;
 
-      cm.operation(() => cursorAt(from));
+      batch(() => cursorAt(d.p));
       await util.wait(T_MOVE, ctx);
       if (gone()) return st.stop();
 
       if (d.oldMid) {
-        const end = cm.posFromIndex(d.p + d.oldMid.length);
-        cm.operation(() => { st.sel = cm.markText(from, end, {className: "uf-ed-sel"}); cursorAt(end); });
+        const end = d.p + d.oldMid.length;
+        batch(() => {
+          if (cm) st.sel = cm.markText(cm.posFromIndex(d.p), cm.posFromIndex(end), {className: "uf-ed-sel"});
+          cursorAt(end);
+        });
         await util.wait(T_SEL, ctx);
         if (gone()) return st.stop();
-        cm.operation(() => {
-          st.sel.clear(); st.sel = null;
-          cm.replaceRange("", from, end, LESSON);
-          cursorAt(from);
+        batch(() => {
+          if (st.sel) { st.sel.clear(); st.sel = null; }
+          put(d.p, end, "");
+          cursorAt(d.p);
         });
         await util.wait(T_DEL, ctx);
         if (gone()) return st.stop();
@@ -280,33 +367,32 @@
       let at = d.p;
       for (let i = 0; i < ticks.length; i++) {
         const t = ticks[i];
-        cm.operation(() => {
-          cm.replaceRange(t.text, cm.posFromIndex(at), null, LESSON);
+        batch(() => {
+          put(at, at, t.text);
           at += t.text.length;
-          cursorAt(cm.posFromIndex(at));
+          cursorAt(at);
         });
         await util.wait(t.ms, ctx);
         if (gone()) return st.stop();
       }
 
-      cm.operation(() => tint(from.line, cm.posFromIndex(d.p + d.newMid.length).line, ctx));
+      if (cm) batch(() => tint(cm.posFromIndex(d.p).line, cm.posFromIndex(d.p + d.newMid.length).line, ctx));
       await util.wait(T_HOLD, ctx);
       st.stop();
     }
 
     /* ---------- mark ---------- */
     async function applyMark(list, ctx) {
-      const n = cm.lineCount(), seen = {};
+      const n = textNow().split("\n").length, seen = {};
       const lines = (Array.isArray(list) ? list : []).slice(0, 40)
         .filter(v => Number.isInteger(v) && v >= 1 && v <= n && !seen[v] && (seen[v] = true));
-      cm.operation(() => {
+      batch(() => {
         clearMarks();
-        lines.forEach(v => {
-          const h = cm.addLineClass(v - 1, "background", "uf-ed-mark");
-          cm.addLineClass(h, "gutter", "uf-ed-mark-g");
-          marks.push(h);
-        });
-        if (lines.length) cm.scrollIntoView({line: lines[0] - 1, ch: 0}, 60);
+        markLines = lines;
+        paintMarks();
+        if (!lines.length) return;
+        if (cm) cm.scrollIntoView({line: lines[0] - 1, ch: 0}, 60);
+        else showPlainLine(lines[0] - 1);
       });
       if (util.moving(ctx)) await util.wait(T_MARK, ctx);
     }
@@ -333,7 +419,7 @@
       const id = runId;
       out.textContent = "";
       if (!canRun()) { line("note", LANGS[lang].label + " does not run in this view. Only JavaScript can run."); return Promise.resolve(); }
-      const text = cm.getValue();
+      const text = textNow();
       const ex = expr == null ? "" : String(expr).slice(0, 2000).replace(/[;\s]+$/, "");
       if (ex) line("prompt", "› " + ex);
       const src = PRELUDE + text + (ex
@@ -390,6 +476,7 @@
     const api = {
       apply(action, ctx) {
         if (!action || typeof action !== "object") return Promise.resolve();
+        need();
         if (action.edit && typeof action.edit === "object") return applyEdit(action.edit, ctx);
         if (action.mark) return applyMark(action.mark, ctx);
         if (action.run != null) return applyRun(action.run, ctx);
@@ -399,7 +486,7 @@
       estimate(action) {
         if (!action || typeof action !== "object") return 0;
         if (action.edit && typeof action.edit === "object") {
-          const to = norm(action.edit.to), cur = cm.getValue();
+          const to = norm(action.edit.to), cur = textNow();
           if (cur === to) return 0;
           const d = diff(cur, to);
           return T_MOVE + (d.oldMid ? T_SEL + T_DEL : 0) + ticksFor(d.newMid).reduce((s, t) => s + t.ms, 0) + T_HOLD;
@@ -412,13 +499,13 @@
         abortAnim();
         stopRun();
         lang = "javascript"; file = "main.js"; fileGiven = false;
-        cm.operation(() => {
+        batch(() => {
           clearMarks(); clearTint(); setActive(null);
-          cm.setOption("mode", LANGS.javascript.mode);
-          cm.replaceRange("", {line: 0, ch: 0}, {line: cm.lastLine(), ch: cm.getLine(cm.lastLine()).length}, LESSON);
-          cm.scrollTo(0, 0);
+          cm?.setOption("mode", LANGS.javascript.mode);
+          put(0, textNow().length, "");
+          if (cm) cm.scrollTo(0, 0); else plain.scrollTop = 0;
         });
-        cm.clearHistory();
+        cm?.clearHistory();
         out.textContent = "";
         lastExpr = null;
         dirty = false;
@@ -430,21 +517,20 @@
         abortAnim();
         if (on !== editable) {
           editable = on;
-          cm.setOption("readOnly", on ? false : "nocursor");
-          if (on) cm.clearHistory(); else setActive(null);
+          cm?.setOption("readOnly", on ? false : "nocursor");
+          if (on) cm?.clearHistory(); else setActive(null);
         }
-        chip.textContent = on ? "YOUR SANDBOX" : "LESSON";
-        chip.classList.toggle("uf-ed-chip-live", on);
-        root.classList.toggle("uf-ed-live", on);
+        showLive();
         showRun();
         showNote();
       },
       dirty() { return dirty; },
-      getValue() { return cm.getValue(); },
+      getValue() { return textNow(); },
       getConsole() { return Array.prototype.map.call(out.children, n => n.textContent).join("\n"); },
-      refresh() { cm.refresh(); }
+      refresh() { cm?.refresh(); }
     };
     setTab();
+    if (!U.lazy) need();
     return api;
   };
 })();

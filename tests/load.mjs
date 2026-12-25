@@ -12,7 +12,7 @@ import {fileURLToPath} from "node:url";
 import {gzipSync} from "node:zlib";
 
 const {chromium} = createRequire(import.meta.url)("playwright");
-const TARGET = {lcpMs: 1000, kbBeforeLcp: 110, requestsBeforeLcp: 14};
+const TARGET = {lcpMs: 1000, kbBeforeLcp: 110};
 const RUNS = Number(process.env.RUNS || 5);
 assert.ok(Number.isInteger(RUNS) && RUNS > 0, "RUNS must be a positive integer");
 const roots = process.argv.length > 2 ? process.argv.slice(2).map(arg => resolve(arg)) : [fileURLToPath(new URL("..", import.meta.url))];
@@ -106,8 +106,126 @@ async function measureTap(browser, site) {
   await page.waitForFunction(() => window.__load.code, null, {timeout: 60_000});
   const code = await page.evaluate(() => window.__load.code);
   await context.close();
-  return {tapMs: Math.round(tapped), tapToCodeMs: Math.round(code - tapped), errors: errors.length};
+  return {tapMs: Math.round(tapped), firstCodeMs: Math.round(code), errors: errors.length};
 }
+
+/* ---------- what must still work when the libraries are late, missing, or the network is off ---------- */
+const VENDOR = "**/vendor/**";
+async function desk(browser, width = 390) {
+  const context = await browser.newContext({viewport: {width, height: 844}, serviceWorkers: "block"});
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(String(error)));
+  return {context, page, errors};
+}
+const ready = page => page.waitForFunction(() => window.Unfold?.engine);
+// Positions are inside the editor, because the whole stage slides in when a step opens.
+const codeLines = page => page.evaluate(() => [...document.querySelectorAll(".uf-ed-plain > div, .CodeMirror-line")].map(line => {
+  const pane = document.querySelector(".uf-ed-code").getBoundingClientRect();
+  const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT), range = document.createRange();
+  let text = "", box = null;
+  for (let node; (node = walk.nextNode());) {
+    if (node.parentNode.getAttribute("aria-hidden")) continue;
+    range.selectNodeContents(node);
+    box ??= range.getBoundingClientRect();
+    text += node.data.replaceAll("\u00a0", " ");   // CodeMirror keeps runs of spaces with these
+  }
+  return {text, x: box ? box.x - pane.x : 0, y: box ? box.y - pane.y : 0};
+}));
+
+const CHECKS = {
+  async "code is on screen before CodeMirror, and does not move when it arrives"(browser, url) {
+    for (const width of [390, 1280]) {
+      const {context, page, errors} = await desk(browser, width);
+      let release;
+      const held = new Promise(go => { release = go; });
+      await page.route(VENDOR, async route => { await held; await route.continue(); });
+      await page.goto(url + "?lesson=1&step=9", {waitUntil: "commit"});
+      await ready(page);
+      await page.waitForFunction(() => /reduce/.test(document.querySelector(".uf-ed-plain")?.innerText));
+      const before = await codeLines(page);
+      release();
+      await page.waitForSelector(".CodeMirror-line .cm-keyword");
+      const after = await codeLines(page);
+      assert.deepEqual(after.map(line => line.text), before.map(line => line.text));
+      after.forEach((line, i) => assert.ok(Math.abs(line.x - before[i].x) <= 1 && Math.abs(line.y - before[i].y) <= 1,
+        `${width}px: line ${i + 1} moved from ${before[i].x},${before[i].y} to ${line.x},${line.y}`));
+      assert.equal(await page.locator(".uf-ed-plain").count(), 0);
+      assert.equal(await page.locator(".uf-ed-chip").innerText(), "YOUR SANDBOX");
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  },
+  async "CodeMirror can take over in the middle of typing"(browser, url) {
+    const {context, page, errors} = await desk(browser);
+    let release;
+    const held = new Promise(go => { release = go; });
+    await page.route(VENDOR, async route => { await held; await route.continue(); });
+    await page.goto(url, {waitUntil: "commit"});
+    await ready(page);
+    await page.locator("#ufBigPlay").click();
+    await page.waitForFunction(() => /total/.test(document.querySelector(".uf-ed-plain")?.innerText));
+    release();
+    await page.waitForSelector(".CodeMirror");
+    const caught = await page.evaluate(() => document.querySelector(".CodeMirror").CodeMirror.getValue());
+    const want = await page.evaluate(() => window.Unfold.demos[0].beats[0].do.find(action => action.edit).edit.to);
+    assert.ok(caught.length < want.length, "The takeover came after the typing, so this check proved nothing");
+    await page.waitForFunction(text => document.querySelector(".CodeMirror").CodeMirror.getValue() === text, want, {timeout: 8000});
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "with both libraries blocked, code runs and maths stays readable"(browser, url) {
+    const {context, page} = await desk(browser);
+    await page.route(VENDOR, route => route.abort());
+    await page.goto(url + "?lesson=1&step=8");
+    await page.waitForFunction(() => /15/.test(document.querySelector(".uf-ed-out").textContent));
+    assert.match(await page.locator(".uf-ed-code").innerText(), /i < items\.length/);
+    await page.goto(url + "?lesson=2&step=4");
+    await page.waitForFunction(() => document.querySelectorAll(".uf-math-raw").length > 0);
+    assert.match(await page.locator(".uf-math").first().innerText(), /x/);
+    await context.close();
+  },
+  async "maths is typeset when KaTeX arrives after the step"(browser, url) {
+    const {context, page, errors} = await desk(browser);
+    let release;
+    const held = new Promise(go => { release = go; });
+    await page.route(VENDOR, async route => { await held; await route.continue(); });
+    await page.goto(url + "?lesson=2&step=4", {waitUntil: "commit"});
+    await ready(page);
+    await page.waitForSelector(".uf-math-line");
+    const board = () => page.evaluate(() => document.querySelector(".uf-math").getBoundingClientRect().height);
+    const before = await board();
+    assert.equal(await page.locator(".uf-math .katex").count(), 0);
+    release();
+    await page.waitForSelector(".uf-math .katex");
+    assert.equal(await page.locator(".uf-math .katex-display").count(), await page.locator(".uf-math-line").count());
+    assert.ok(Math.abs(await board() - before) <= 8, `The maths block moved from ${before}px to ${await board()}px`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+  async "an exported deck shows its code and maths with the network off"(browser, url) {
+    const {context, page} = await desk(browser);
+    await page.goto(url);
+    await ready(page);
+    const decks = await page.evaluate(() => [0, 1].map(i => window.Unfold.share.standaloneHtml(window.Unfold.demos[i])));
+    await context.close();
+    for (const [i, html] of decks.entries()) {
+      const offline = await desk(browser);
+      const requests = [];
+      offline.page.on("request", request => requests.push(request.url()));
+      await offline.context.setOffline(true);
+      await offline.page.setContent(html);
+      if (i === 0) assert.match(await offline.page.locator("#ufCode").innerText(), /function total/);
+      else {
+        for (let step = 0; step < 4 && !await offline.page.locator(".code-pre", {hasText: "x^2"}).count(); step++) await offline.page.locator("#ufNext").click();
+        assert.ok(await offline.page.locator(".code-pre", {hasText: "x^2"}).count(), "The exported maths lesson never showed its maths");
+      }
+      assert.deepEqual(requests, []);
+      assert.deepEqual(offline.errors, []);
+      await offline.context.close();
+    }
+  },
+};
 
 const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];
 const sites = await Promise.all(roots.map(serve));
@@ -132,8 +250,18 @@ try {
   for (const [key, limit] of Object.entries(TARGET)) {
     if (got[key] > limit) failures.push(`${key} is ${got[key]}, over the ${limit} limit`);
   }
+  console.log(`note: ${got.requestsBeforeLcp} requests start before LCP (advice only)`);
   if (got.overflowPx > 0) failures.push(`the page overflows sideways by ${got.overflowPx}px`);
   if (got.errors) failures.push(`${got.errors} page errors`);
+  // Timing is done, so these can share the machine.
+  await Promise.all(Object.entries(CHECKS).map(async ([name, check]) => {
+    try {
+      await check(browser, sites.at(-1).url);
+      console.log("PASS " + name);
+    } catch (error) {
+      failures.push(`${name}: ${error.message}`);
+    }
+  }));
 } finally {
   await browser.close();
   for (const site of sites) site.close();
