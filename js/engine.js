@@ -1303,6 +1303,7 @@ ${material.trim().slice(0, 12000)}`;
     player.dataset.kind = kindKey(s.kind); player.dataset.layout = isCode(s) ? "code" : "board";
     player.classList.add("uf-fresh");
     $("ufKind").textContent = s.kind || "Explainer"; $("ufTitle").textContent = s.title;
+    U.diffReview?.renderReview($("ufReview"), U.diffReview.lessonReview(s));
     tabs(); buildTimeline();
     if (editor) requestAnimationFrame(() => editor.refresh());
     if (autoplay) { fresh = true; await play(); }

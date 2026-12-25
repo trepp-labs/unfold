@@ -293,6 +293,7 @@
 
   function standaloneHtml(lesson) {
     const data = sanitizeForExport(lesson);
+    const review = U.diffReview?.lessonReview(data);
     const titleEsc = U.util.esc(data.title);
     const jsonPayload = escapeJsonForScript(data);
     return [
@@ -332,6 +333,7 @@
       ".tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th,.tbl td{padding:6px 8px;border-bottom:1px solid var(--rule);text-align:left}.tbl tr.hot{background:var(--panel2);color:var(--mark)}",
       ".cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp-box{padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--stage)}",
       ".cmp-box pre{margin:4px 0 0;white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace}",
+      ".uf-review{padding:0 16px;border-top:1px solid var(--rule);font-size:14px}.uf-review summary{cursor:pointer;padding:12px 0;color:var(--accent);font-weight:600}.uf-review button{margin-right:10px;min-height:44px}.uf-review pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:13px/1.6 monospace}",
       ".diff{padding:0;max-height:65vh;overflow:auto;font:13px/1.6 ui-monospace,Menlo,monospace}.diff>.label,.diff>p{margin:12px 14px}.diff .label{text-transform:none;letter-spacing:0;font-size:13px;line-height:1.5;color:var(--ink)}",
       ".at{padding:4px 14px;background:var(--panel2);color:var(--soft)}.ln{display:grid;grid-template-columns:4ch 4ch 1ch minmax(0,1fr);gap:0 8px;padding:0 10px}.ln span{white-space:pre-wrap}.ln .no{color:var(--soft);text-align:right;user-select:none}",
       ".ln.add{background:#5fd3a21f}.ln.del{background:#ff7d8624}.ln.add .sg{color:var(--good)}.ln.del .sg{color:var(--bad)}",
@@ -361,6 +363,7 @@
       '<div class="wrap">',
       '<main class="player" aria-label="Unfold standalone lesson">',
       '<header class="head"><span class="kind" id="ufKind"></span><h1 id="ufTitle"></h1><span class="chap-tag" id="ufChapter"></span></header>',
+      review ? '<div id="ufReview"></div>' : "",
       '<div class="stage" id="ufStage"><div class="code-pane" id="ufCodePane" hidden><p class="code-file" id="ufCodeFile"></p><pre class="code-pre" id="ufCode"></pre></div><div class="board" id="ufBoard"></div></div>',
       '<div class="caption"><span class="count" id="ufCount">1 / 1</span><p id="ufCaption" aria-live="polite"></p></div>',
       '<div class="timeline" id="ufTimeline" role="group" aria-label="Chapters and steps"></div>',
@@ -389,6 +392,7 @@
       "node.textContent='';let pos=0;for(const m of text.matchAll(/\\*\\*([^*]+)\\*\\*/g)){if(m.index>pos)addCode(node,text.slice(pos,m.index));const st=el('strong');addCode(st,m[1]);node.append(st);pos=m.index+m[0].length;}if(pos<text.length)addCode(node,text.slice(pos));return node;",
       "}",
       "const beats=data.beats||[];$('ufKind').textContent=data.kind||'Idea';$('ufTitle').textContent=data.title||'Unfold Lesson';",
+      review ? `(${U.diffReview.renderReview})($('ufReview'),${escapeJsonForScript(review)});` : "",
       "const hasCode=beats.some(b=>(b.do||[]).some(a=>a.edit));if(hasCode){$('ufStage').classList.add('has-code');$('ufCodePane').hidden=false;}",
       "const chapters=[];beats.forEach((b,i)=>{if(b.chapter||!chapters.length)chapters.push({name:b.chapter||'Start',from:i,n:0});chapters[chapters.length-1].n++;});",
       "const tl=$('ufTimeline');chapters.forEach(ch=>{const c=el('div','chap');c.style.flexGrow=ch.n;c.dataset.from=ch.from;c.dataset.n=ch.n;const cb=el('button','chap-btn',ch.name);cb.type='button';cb.onclick=()=>go(ch.from);c.append(cb);const sg=el('div','segs');for(let k=ch.from;k<ch.from+ch.n;k++){const b=el('button','seg');b.type='button';b.dataset.k=k;b.setAttribute('aria-label','Step '+(k+1)+': '+beats[k].say);b.onclick=()=>go(k);sg.append(b);}c.append(sg);tl.append(c);});",
@@ -448,7 +452,7 @@
       "$('ufBack').onclick=()=>go(idx-1);$('ufNext').onclick=()=>go(idx+1);$('ufReplay').onclick=()=>{tok++;playing=false;play(idx);};",
       "$('ufSpeed').onclick=()=>{speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];$('ufSpeed').textContent=speed+'×';};",
       "$('ufVoice').onclick=()=>{voiceOn=!voiceOn;$('ufVoice').setAttribute('aria-pressed',String(voiceOn));$('ufVoice').textContent=voiceOn?'Voice on':'Voice off';if(!voiceOn)stopSpeech();};",
-      "document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key===' '&&!e.target.closest('button')){e.preventDefault();$('ufPlay').click();}else if(e.key==='ArrowRight')go(idx+1);else if(e.key==='ArrowLeft')go(idx-1);});",
+      "document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key===' '&&!e.target.closest('button,summary')){e.preventDefault();$('ufPlay').click();}else if(e.key==='ArrowRight')go(idx+1);else if(e.key==='ArrowLeft')go(idx-1);});",
       "const sp=new URLSearchParams(location.search).get('step');const initStep=/^[1-9][0-9]*$/.test(sp||'')?Math.min(beats.length-1,Number(sp)-1):0;go(initStep);",
       "})();",
       "</script>",

@@ -1,6 +1,9 @@
 /* Diff walkthrough: parses a unified git diff and turns it into a playable lesson, one step per file.
    Pasted diffs are untrusted, so everything reaches the page through textContent. */
 
+import {analyzeDiff, reviewBrief} from "./diff-risk.js";
+import {renderReview} from "./export-deck.js";
+
 export const DIFF_LIMIT = 256 * 1024;
 const FILE_LIMIT = 200;
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
@@ -242,7 +245,16 @@ index 0000000..62a73bf
 `;
 
 /* ---------- block and dialog ---------- */
+function lessonReview(lesson) {
+  const files = lesson.beats.flatMap(beat => beat.do ?? [])
+    .map(action => action?.show).filter(block => block?.type === "diff");
+  if (!files.length) return null;
+  const risks = analyzeDiff(files);
+  return {count: risks.length, markdown: reviewBrief(risks)};
+}
+
 export function install(U) {
+  U.diffReview = {lessonReview, renderReview};
   const {el, str} = U.util;
   const lineNumber = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 

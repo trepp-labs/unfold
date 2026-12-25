@@ -1490,11 +1490,15 @@ async function run() {
     }
 
     const payload = "</script><img src=x onerror=window.__xss=1>";
-    const hostileDiff = Array.from({ length: 150 }, (_, i) => [
-      `diff --git a/f${i}.html b/f${i}.html`, `--- a/f${i}.html`, `+++ b/f${i}.html`,
-      `@@ -1,2 +1,2 @@ ${payload}`, " <body>", "-old", `+${payload}`,
-      "@@ -9 +9,2 @@", " tail", `+${"long".repeat(80)}`,
-    ].join("\n")).join("\n");
+    const hostilePath = "src/" + "wide".repeat(40) + payload + ".js";
+    const hostileDiff = Array.from({ length: 150 }, (_, i) => {
+      const file = ["f0.html", ".github/workflows/ci.yml", hostilePath][i] ?? `f${i}.html`;
+      return [
+        `diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`,
+        `@@ -1,2 +1,2 @@ ${payload}`, " <body>", i === 0 ? "-exec(PRIVATE_COMMAND)" : "-old", `+${payload}`,
+        "@@ -9 +9,2 @@", " tail", `+${"long".repeat(80)}`,
+      ].join("\n");
+    }).join("\n");
     const hostileDeck = await cdp.evaluate(`(async () => {
       document.getElementById("ufDiff").click();
       const field = document.getElementById("ufDiffText");
@@ -1534,6 +1538,37 @@ async function run() {
     assert.deepEqual(hostileDeck.spoken, ["f0.html changes: 2 lines added and 1 line removed across 2 hunks."]);
     assert.equal(hostileDeck.overflow, false, "A 150-file diff must not widen the page at 1280px");
 
+    const readReview = `(async () => {
+      const details = document.querySelector(".uf-review");
+      const collapsed = !details.open;
+      details.querySelector("summary").click();
+      let copied;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { copied = text; } } });
+      await details.querySelector("button").click();
+      return {
+        collapsed, open: details.open, copied, matches: copied === details.querySelector("pre").textContent,
+        overflow: document.documentElement.scrollWidth > innerWidth || details.scrollWidth > details.clientWidth ||
+          details.querySelector("pre").scrollWidth > details.querySelector("pre").clientWidth,
+        images: details.querySelectorAll("img").length,
+      };
+    })()`;
+    const review = await cdp.evaluate(readReview);
+    assert.ok(review.collapsed && review.open && review.matches, "Expand the strip and copy its exact Markdown");
+    assert.equal(review.overflow, false);
+    assert.equal(review.images, 0);
+    assert.match(review.copied, /Locked .*governance/);
+    assert.match(review.copied, /Code without matching tests/);
+    assert.match(review.copied, /Security surface/);
+    assert.ok(review.copied.includes(hostilePath));
+    assert.doesNotMatch(review.copied, /PRIVATE_COMMAND|longlong/);
+    const selected = await cdp.evaluate(`(async () => {
+      navigator.clipboard.writeText = async () => { throw new Error("Clipboard unavailable"); };
+      await document.querySelector(".uf-review button").click();
+      const text = window.getSelection().toString();
+      window.getSelection().removeAllRanges();
+      return text;
+    })()`);
+    assert.equal(selected, review.copied);
     const diffExportPath = path.join(os.tmpdir(), `unfold-diff-${Date.now()}.html`);
     fs.writeFileSync(diffExportPath, hostileDeck.html, "utf8");
     const diffTab = await cdp.openTab("about:blank");
@@ -1545,6 +1580,7 @@ async function run() {
       for (const width of [1280, 390]) {
         await diffTab.setViewport(width, 844, width === 390);
         await diffTab.navigate(`file://${diffExportPath}?step=2`);
+        assert.deepEqual(await diffTab.evaluate(readReview), review, `Offline brief at ${width}px`);
         const page = await diffTab.evaluate(`({
           xss: !!window.__xss, imgs: document.images.length, scripts: document.scripts.length,
           hunks: document.querySelectorAll(".diff .at").length,
@@ -1576,6 +1612,7 @@ async function run() {
       return { overflow, short };
     })()`);
     assert.deepEqual(diffMobile, { overflow: false, short: [] });
+    assert.equal(await cdp.evaluate('document.querySelector(".uf-review pre").scrollWidth <= document.querySelector(".uf-review pre").clientWidth'), true);
     if (screenshotDir) {
       await cdp.screenshot(path.join(screenshotDir, "mobile-390-diff.png"));
       await cdp.evaluate(`document.querySelector(".uf-bar").scrollIntoView({ block: "end" })`);
@@ -1609,6 +1646,7 @@ async function run() {
       await window.Unfold.engine.step(2, false);
       return { scrolled, afterNext: board.scrollTop };
     })()`);
+    assert.match(await cdp.evaluate('document.querySelector(".uf-review summary").textContent'), /No signals/);
     assert.ok(scrollCheck.scrolled > 0, `First long diff file did not scroll: ${JSON.stringify(scrollCheck)}`);
     assert.equal(scrollCheck.afterNext, 0, `Second long diff file did not reset scroll to top: ${JSON.stringify(scrollCheck)}`);
     console.log("PASS [19/19] Diff walkthrough: sample, 150-file hostile paste, keys, narration, offline export, scroll-reset, 1280px and 390px fit");

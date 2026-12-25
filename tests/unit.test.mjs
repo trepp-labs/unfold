@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import './diff-walkthrough.test.mjs';
+import {analyzeDiff, reviewBrief} from "../js/diff-risk.js";
+import {parseDiff, diffToLesson, install} from "../js/diff-walkthrough.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -1058,4 +1060,72 @@ test("Swipe: a quick sideways flick steps; taps, slow drags and vertical scrolli
   assert.equal(swipeCommand(-90, 80, 200), null, "diagonal scroll");
   assert.equal(swipeCommand(5, -300, 200), null, "vertical scroll");
   assert.equal(swipeCommand(-200, 0, 900), null, "slow drag");
+});
+
+test("risk radar identifies governance files, renames and the inclusive churn boundary", () => {
+  const locked = [".github/workflows/build.yml", "AGENTS.md", "docs/CLAUDE.md", "skills/a/SKILL.md",
+    "factory/merge-policy.json", "factory/approvers.json"];
+  assert.deepEqual(analyzeDiff(locked.map(path => ({path}))).map(r => r.path), locked);
+  assert.deepEqual(analyzeDiff([{file: "notes.md", from: "AGENTS.md"}]).map(r => r.path), ["AGENTS.md"]);
+  assert.deepEqual(analyzeDiff([{path: "docs/AGENTS.md.bak"}, {path: "a.txt", additions: 99, deletions: 100}]), []);
+  const risks = analyzeDiff([{path: "b.txt", additions: 99, deletions: 101}]);
+  assert.equal(risks.length, 1);
+  assert.match(reviewBrief(risks), /High churn .*200 changed lines/);
+});
+
+test("risk radar matches tests per source and ignores deleted tests", () => {
+  const files = ["src/cart.js", "server/pay.py", "lib/tax.ts", "js/view.js", "tests/cart.test.js",
+    "tests/test_pay.py", "lib/tax.spec.ts", "tests/other.js", "docs/help.md"].map(path => ({path}));
+  assert.deepEqual(analyzeDiff(files).map(r => r.path), ["js/view.js"]);
+  files.push({path: "js/view.test.js", status: "deleted"});
+  assert.equal(analyzeDiff(files).length, 1);
+  files.push({path: "js/view.test.js"});
+  assert.deepEqual(analyzeDiff(files), []);
+  assert.match(reviewBrief([]), /No risk signals detected/);
+  assert.deepEqual(analyzeDiff([{path: "src/app.js"}, {path: "tests/app.js"}]), []);
+  assert.deepEqual(analyzeDiff([{path: "src/test-utils.js"}, {path: "lib/rate.js"}, {path: "tests/rate_test.go"}]), []);
+  assert.deepEqual(analyzeDiff([{path: "docs/authors.md"}]), []);
+});
+
+test("security checks scan paths and edits, excluding context, sections and private text", () => {
+  for (const term of ["auth", "crypto", "token", "cookie", "CSRF", "symlink", "exec", "spawn", "innerHTML"]) {
+    for (const sign of ["+", "-"]) {
+      const risks = analyzeDiff([{path: "app.txt", hunks: [{lines: [sign + term + "(PRIVATE_VALUE)"]}]}]);
+      assert.equal(risks.length, 1, term);
+      assert.match(risks[0].label, /Security/);
+      assert.doesNotMatch(JSON.stringify(risks) + reviewBrief(risks), /PRIVATE_VALUE/);
+    }
+  }
+  assert.deepEqual(analyzeDiff([{path: "a.txt", hunks: [{section: "auth", lines: [" token", "+hello"]}]}]), []);
+  assert.match(reviewBrief(analyzeDiff([{path: "auth.js"}])), /expired credential/);
+});
+
+test("review brief is deterministic, file-anchored and private across ask and offline export", () => {
+  const U = createUnfoldVm();
+  install(U);
+  const path = "src/</script><img src=x onerror=alert(1)>.js";
+  const text = [`--- a/${path}`, `+++ b/${path}`, "@@ -1,2 +1,2 @@ PRIVATE_SECTION",
+    " PRIVATE_CONTEXT", "-PRIVATE_OLD", "+node.innerHTML = PRIVATE_NEW"].join("\n");
+  const steps = parseDiff(text);
+  const lesson = U.generation.cleanScript(diffToLesson(steps));
+  const brief = reviewBrief(analyzeDiff(steps));
+  assert.equal(U.diffReview.lessonReview(lesson).markdown, brief);
+  assert.match(brief, /Failure-Check & Review Brief/);
+  assert.match(brief, /Name the check that would prove this failed:\n- \[ \]/);
+  assert.ok(brief.includes(path));
+  assert.match(brief, /inert text/);
+  assert.doesNotMatch(brief, /PRIVATE_|node\.innerHTML/);
+  for (let i = 0; i < lesson.beats.length; i++) {
+    const ask = U.generation.questionContext(lesson, i, text + brief);
+    assert.doesNotMatch(ask, /PRIVATE_|node\.innerHTML|inert text/);
+  }
+  const html = U.share.standaloneHtml(lesson);
+  assert.match(html, /Risk & Failure Checks/);
+  assert.equal(html.match(/<\/script>/gi).length, 2);
+  assert.doesNotMatch(html, /<img/i);
+  assert.doesNotMatch(html.split("<script>").at(-1), /\.innerHTML\s*=/);
+  const many = analyzeDiff([...Array.from({length: 10}, (_, i) => ({path: `src/f${i}.js`})), {path: "AGENTS.md"}]);
+  assert.equal(reviewBrief(many).split("- [ ]").length - 1, 8);
+  assert.match(reviewBrief(many), /AGENTS.md/);
+  assert.doesNotMatch(reviewBrief(analyzeDiff([{path: "src/a`\n# fake.js"}])), /\n# fake/);
 });
