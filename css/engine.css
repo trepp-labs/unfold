@@ -59,5 +59,7 @@
 @media (max-width:560px){.uf-bar :is(#ufDiff,#ufExportHtml){grid-column:span 2}}
 .uf-review{padding:0 16px;border-top:1px solid var(--rule);font-size:14px}
 .uf-review summary{cursor:pointer;color:var(--accent);font-weight:600;line-height:1.4;padding:12px 0}
-.uf-review button{margin-right:10px;min-height:44px}
+.uf-review button{margin:0 10px 6px 0;min-height:44px}
+.uf-review a{color:var(--accent);margin-right:10px}
+.uf-review [role=status]{display:block;color:var(--soft);overflow-wrap:anywhere}
 .uf-review pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:13px/1.6 var(--mono)}

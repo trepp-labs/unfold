@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { unfoldServer } from "../serve.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -1573,6 +1574,22 @@ async function run() {
     assert.match(review.copied, /Security surface/);
     assert.ok(review.copied.includes(hostilePath));
     assert.doesNotMatch(review.copied, /PRIVATE_COMMAND|longlong/);
+    const handoff = await cdp.evaluate(`(async () => {
+      const details = document.querySelector(".uf-review");
+      let copied;
+      navigator.clipboard.writeText = async text => { copied = text; };
+      const start = details.querySelectorAll("button")[1];
+      await start.onclick();
+      return { action: start.textContent, copied, href: details.querySelector("a").href };
+    })()`);
+    assert.equal(handoff.action, "Start Fix in Trepp Studio");
+    assert.match(handoff.copied, /^curl -fsS http:\/\/127\.0\.0\.1:7700\/api\/agent\/areas /);
+    const deepLink = new URL(handoff.href);
+    assert.equal(deepLink.origin, "http://127.0.0.1:7700");
+    const idea = deepLink.searchParams.get("idea");
+    assert.ok(handoff.copied.includes(JSON.stringify({idea})));
+    assert.match(idea, /Locked .*governance/);
+    assert.doesNotMatch(idea, /PRIVATE_COMMAND|longlong/);
     const selected = await cdp.evaluate(`(async () => {
       navigator.clipboard.writeText = async () => { throw new Error("Clipboard unavailable"); };
       await document.querySelector(".uf-review button").click();
@@ -1602,6 +1619,15 @@ async function run() {
         assert.deepEqual(page, { xss: false, imgs: 0, scripts: 2, hunks: 2, text: payload, overflow: false }, `Exported diff at ${width}px`);
         if (screenshotDir) await diffTab.screenshot(path.join(screenshotDir, `export-${width}-diff.png`));
       }
+      const offlineIdea = await diffTab.evaluate(`(async () => {
+        const details = document.querySelector(".uf-review");
+        let text;
+        navigator.clipboard.writeText = async value => { text = value; };
+        const button = details.querySelectorAll("button")[1];
+        button.click();
+        return {label: button.textContent, text, link: !!details.querySelector("a")};
+      })()`);
+      assert.deepEqual(offlineIdea, {label: "Copy Trepp Studio Brief", text: idea, link: false});
       assert.deepEqual(diffRequests.filter(url => !url.startsWith("file://" )), [], "The exported file must make no network requests");
       const followed = await diffTab.evaluate(`(() => {
         document.querySelector('.seg[data-k="120"]').click();
@@ -1661,6 +1687,40 @@ async function run() {
     assert.match(await cdp.evaluate('document.querySelector(".uf-review summary").textContent'), /No signals/);
     assert.ok(scrollCheck.scrolled > 0, `First long diff file did not scroll: ${JSON.stringify(scrollCheck)}`);
     assert.equal(scrollCheck.afterNext, 0, `Second long diff file did not reset scroll to top: ${JSON.stringify(scrollCheck)}`);
+    // Exercise the real loopback page and bridge with a fake upstream. Never start a worker.
+    const deliveries = [];
+    const bridge = unfoldServer(async (url, options) => {
+      deliveries.push({url, idea: JSON.parse(options.body).idea});
+      if (deliveries.length === 1) throw new Error("offline", {cause: {code: "ECONNREFUSED"}});
+      return Response.json({status: "running"});
+    });
+    await new Promise(resolve => bridge.listen(0, "127.0.0.1", resolve));
+    const localTab = await cdp.openTab("about:blank");
+    try {
+      await localTab.navigate("http://127.0.0.1:" + bridge.address().port + "/");
+      const launched = await localTab.evaluate(`(async () => {
+        document.getElementById("ufDiff").click();
+        await document.getElementById("ufDiffSample").onclick();
+        const details = document.querySelector(".uf-review");
+        details.open = true;
+        const start = details.querySelectorAll("button")[1];
+        const status = details.querySelector("[role=status]");
+        await start.onclick();
+        const offline = status.textContent;
+        const pending = start.onclick();
+        start.click();
+        await pending;
+        return {offline, result: status.textContent, disabled: start.disabled};
+      })()`);
+      assert.match(launched.offline, /offline/);
+      assert.deepEqual([launched.result, launched.disabled], ["Studio area: running", true]);
+      assert.equal(deliveries.length, 2);
+      assert.equal(deliveries[1].url, "http://127.0.0.1:7700/api/agent/areas");
+      assert.match(deliveries[1].idea, /src\/money\.js/);
+    } finally {
+      await localTab.closeTab();
+      bridge.close();
+    }
     console.log("PASS [19/19] Diff walkthrough: sample, 150-file hostile paste, keys, narration, offline export, scroll-reset, 1280px and 390px fit");
 
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
