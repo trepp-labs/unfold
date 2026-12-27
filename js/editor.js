@@ -87,7 +87,7 @@
     return out;
   }
 
-  U.createEditor = function (hostEl) {
+  U.createEditor = function (hostEl, onLearnerRun) {
     const CM = window.CodeMirror;
 
     /* ---------- DOM ---------- */
@@ -152,7 +152,11 @@
     cm.on("cursorActivity", followCursor);
     cm.on("focus", followCursor);
     cm.on("blur", followCursor);
-    runBtn.addEventListener("click", pressRun);
+    runBtn.addEventListener("click", () => {
+      pressRun();
+      // On the stacked layout, keep the code and console together when Run is tapped.
+      if (matchMedia("(max-width: 820px)").matches) root.scrollIntoView({block: "nearest"});
+    });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => cm.refresh());
     if (window.ResizeObserver) {
       let w = 0, h = 0;
@@ -328,7 +332,7 @@
       j.resolve();
     }
     /* Runs the file's current text, then the expression (null: just the file). Resolves when the result is on screen. */
-    function run(expr) {
+    function run(expr, onResult) {
       stopRun();
       const id = runId;
       out.textContent = "";
@@ -345,6 +349,7 @@
           if (id !== runId || job !== j) return;
           line(kind, msg);
           stopRun();
+          onResult?.(kind === "val");
         };
         try {
           j.url = URL.createObjectURL(new Blob([src], {type: "text/javascript"}));
@@ -373,7 +378,7 @@
     }
     function pressRun() {
       if (!editable || !canRun()) return;
-      run(lastExpr);
+      run(lastExpr, onLearnerRun);
     }
     async function applyRun(expr, ctx) {
       lastExpr = expr == null || String(expr).trim() === "" ? null : String(expr);

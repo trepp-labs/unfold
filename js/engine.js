@@ -639,7 +639,7 @@ ${material.trim().slice(0, 12000)}`;
   const voiceBackend = (beat = idx) => cur < U.demos.length && beat !== null ? recordedVoice :
     tts || (desktopAnswers ? desktopVoice : (localKokoroVoice || browserVoice));
   let onBoard = new Map();   // id -> {el, block}
-  const editor = U.createEditor ? U.createEditor($("ufEditor")) : null;
+  const editor = U.createEditor ? U.createEditor($("ufEditor"), showLearnerRun) : null;
 
   const script = () => scripts[cur];
   const beats = () => script().beats;
@@ -823,6 +823,14 @@ ${material.trim().slice(0, 12000)}`;
     if (/recipe|cook|food/.test(k)) return "recipe"; if (/book|story|novel|poem|history/.test(k)) return "book"; return "idea"; };
 
   /* ---------- board ---------- */
+  function showLearnerRun(succeeded) {
+    if (playing || script() !== U.builtinLessons[0]) return;
+    const crash = onBoard.get("crash")?.el;
+    if (!crash || crash.hidden === succeeded) return;
+    crash.hidden = succeeded;
+    setCaption(succeeded ? "Your code ran without errors." : beats()[idx].say, false);
+  }
+
   function clearBoard() { board.textContent = ""; onBoard = new Map(); }
   async function clearBoardAnimated(ctx) {
     if (!util.moving(ctx) || !board.children.length) return clearBoard();
