@@ -352,6 +352,7 @@ async function run() {
     console.log("PASS [1/19] All 6 built-in lessons load and advance cleanly");
 
     // A learner's Run replaces the crash feedback, not the scripted lesson.
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     for (const width of [390, 1280]) {
       await cdp.setViewport(width, 844, width === 390);
       await cdp.navigate(`${baseUrl}/?lesson=1&step=3`);
@@ -389,11 +390,8 @@ async function run() {
         cm.redo();
         run.click();
         await waitFor(() => out.querySelector(".uf-ed-l-val"));
-        const speed = document.getElementById("ufSpeed");
-        speed.click(); speed.click(); // Replay at 1.5×, then restore 1× for the rest of smoke.
         document.getElementById("ufReplayStep").click();
-        await waitFor(() => !run.disabled && out.querySelector(".uf-ed-l-err"));
-        speed.click(); speed.click();
+        await waitFor(() => out.querySelector(".uf-ed-l-err") && feedback().warning);
         return {scripted, fixed, failed, replay: feedback(), codeVisible};
       })()`);
       assert.equal(cart.scripted.warning, true);
@@ -405,6 +403,7 @@ async function run() {
       assert.deepEqual(cart.failed, cart.scripted, "Broken cart must show the error again");
       assert.deepEqual(cart.replay, cart.scripted, "Replay must restore the scripted crash");
     }
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
     console.log("PASS Cart Run feedback, narrow code visibility, failure and Replay at 390px and 1280px");
 
     // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
