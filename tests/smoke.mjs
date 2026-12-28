@@ -392,7 +392,14 @@ async function run() {
         await waitFor(() => out.querySelector(".uf-ed-l-val"));
         document.getElementById("ufReplayStep").click();
         await waitFor(() => out.querySelector(".uf-ed-l-err") && feedback().warning);
-        return {scripted, fixed, failed, replay: feedback(), codeVisible};
+        const replay = feedback();
+        const playing = window.Unfold.engine.state().playing;
+        const runDisabled = run.disabled;
+        const extraKeys = cm.getOption("extraKeys");
+        run.click();
+        extraKeys["Ctrl-Enter"](cm);
+        extraKeys["Cmd-Enter"](cm);
+        return {scripted, fixed, failed, replay, duringPlayback: feedback(), playing, runDisabled, codeVisible};
       })()`);
       assert.equal(cart.scripted.warning, true);
       assert.match(cart.scripted.result, /TypeError.*price/);
@@ -402,9 +409,12 @@ async function run() {
       if (width === 390) assert.equal(cart.codeVisible, true, "Narrow Run must bring code and result into view together");
       assert.deepEqual(cart.failed, cart.scripted, "Broken cart must show the error again");
       assert.deepEqual(cart.replay, cart.scripted, "Replay must restore the scripted crash");
+      assert.equal(cart.playing, true, "Run must be tested while the crash beat is playing");
+      assert.equal(cart.runDisabled, true, "Run button must be disabled during playback");
+      assert.deepEqual(cart.duringPlayback, cart.replay, "Run button and shortcuts must leave the scripted feedback intact during playback");
     }
     await cdp.send("Emulation.setEmulatedMedia", { features: [] });
-    console.log("PASS Cart Run feedback, narrow code visibility, failure and Replay at 390px and 1280px");
+    console.log("PASS Cart Run feedback, narrow code visibility, failure, Replay, and Run blocked during playback at 390px and 1280px");
 
     // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
     await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
