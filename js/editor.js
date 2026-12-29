@@ -169,6 +169,17 @@
     }
 
     /* ---------- small helpers ---------- */
+    function narrowEditor() { return matchMedia("(max-width: 820px)").matches; }
+    /* On a phone the code pane is short. Keep the lines the lesson just wrote or marked fully inside it. */
+    function revealLines(fromLine, toLine) {
+      if (!narrowEditor()) return;
+      const first = Math.max(0, Math.min(fromLine, toLine));
+      const last = Math.min(cm.lastLine(), Math.max(fromLine, toLine));
+      cm.scrollIntoView({
+        from: {line: first, ch: 0},
+        to: {line: last, ch: (cm.getLine(last) || "").length}
+      }, 4);
+    }
     function showNote() { noteEl.hidden = !(editable && dirty); }
     function canRun() { return lang === "javascript"; }
     function showRun() {
@@ -236,6 +247,7 @@
         cm.operation(() => {
           cm.replaceRange(d.newMid, from, cm.posFromIndex(d.p + d.oldMid.length), LESSON);
           cm.scrollIntoView(cm.posFromIndex(d.p + d.newMid.length), 60);
+          revealLines(from.line, cm.posFromIndex(d.p + d.newMid.length).line);
         });
         cm.clearHistory();
         return;
@@ -296,6 +308,7 @@
       cm.operation(() => tint(from.line, cm.posFromIndex(d.p + d.newMid.length).line, ctx));
       await util.wait(T_HOLD, ctx);
       st.stop();
+      revealLines(from.line, cm.posFromIndex(d.p + d.newMid.length).line);
     }
 
     /* ---------- mark ---------- */
@@ -310,7 +323,10 @@
           cm.addLineClass(h, "gutter", "uf-ed-mark-g");
           marks.push(h);
         });
-        if (lines.length) cm.scrollIntoView({line: lines[0] - 1, ch: 0}, 60);
+        if (lines.length) {
+          cm.scrollIntoView({line: lines[0] - 1, ch: 0}, 60);
+          revealLines(lines[0] - 1, lines[lines.length - 1] - 1);
+        }
       });
       if (util.moving(ctx)) await util.wait(T_MARK, ctx);
     }

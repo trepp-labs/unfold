@@ -1788,8 +1788,79 @@ async function run() {
     }
     console.log("PASS [19/19] Diff walkthrough: sample, 150-file hostile paste, keys, narration, offline export, scroll-reset, 1280px and 390px fit");
 
+    // 20. Lesson 1: at 390px, every step that asks the learner to read code keeps those lines on screen.
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    const readSteps = {
+      2: { match: /read the loop line/i, lines: [3] },
+      5: { match: /less than or equal to the length/i, lines: [3] },
+      6: { match: /loop runs a fourth time/i, lines: [3, 4] },
+      7: { match: /drop the equals sign/i, lines: [3] },
+      12: { match: /press Run/i, lines: [1, 2, 3] },
+    };
+    const lineVisibility = `(() => {
+      const cm = document.querySelector(".CodeMirror")?.CodeMirror;
+      const pane = cm?.getScrollerElement()?.getBoundingClientRect();
+      const lines = [...document.querySelectorAll(".CodeMirror-code > div")].map((div, i) => {
+        const pre = div.querySelector(".CodeMirror-line");
+        const rects = pre ? [...pre.getClientRects()] : [];
+        const fully = !!(pane && rects.length && rects.every(r =>
+          r.width > 0 && r.height > 0 &&
+          r.top >= Math.max(0, pane.top) - 1 &&
+          r.bottom <= Math.min(innerHeight, pane.bottom) + 1 &&
+          r.left >= Math.max(0, pane.left) - 1 &&
+          r.right <= Math.min(innerWidth, pane.right) + 1
+        ));
+        return { n: i + 1, text: pre?.textContent || "", fully, rects: rects.map(r => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right })) };
+      });
+      return {
+        count: document.getElementById("ufCount").textContent,
+        caption: document.getElementById("ufCaption").textContent,
+        pane: pane && { top: pane.top, bottom: pane.bottom, left: pane.left, right: pane.right },
+        lines,
+      };
+    })()`;
+    for (const view of [{ width: 390, height: 844, mobile: true }, { width: 1440, height: 900, mobile: false }]) {
+      await cdp.setViewport(view.width, view.height, view.mobile);
+      await cdp.navigate(`${baseUrl}/?lesson=1`);
+      await cdp.evaluate(`document.getElementById("ufBigPlay").click()`);
+      await cdp.evaluate(`new Promise(async (resolve, reject) => {
+        for (let i = 0; i < 300; i++) {
+          if ((document.getElementById("ufCaption")?.textContent || "").includes("shopping cart")) {
+            document.getElementById("ufPlay").click();
+            await new Promise(r => setTimeout(r, 120));
+            return resolve();
+          }
+          await new Promise(r => setTimeout(r, 40));
+        }
+        reject(new Error("Timed out starting lesson 1"));
+      })`);
+      for (let step = 1; step <= 12; step++) {
+        if (step > 1) {
+          await cdp.evaluate(`document.getElementById("ufNext").click()`);
+        }
+        await cdp.evaluate(`new Promise(async (resolve, reject) => {
+          for (let i = 0; i < 300; i++) {
+            if (document.getElementById("ufCount")?.textContent === "${step} / 12" && !window.Unfold.engine.state().playing) return resolve();
+            await new Promise(r => setTimeout(r, 40));
+          }
+          reject(new Error("Timed out waiting for lesson 1 step ${step}"));
+        })`);
+        const seen = await cdp.evaluate(lineVisibility);
+        const need = readSteps[step];
+        if (!need) continue;
+        assert.match(seen.caption, need.match, `Lesson 1 step ${step} caption at ${view.width}px`);
+        for (const line of need.lines) {
+          const info = seen.lines.find(item => item.n === line);
+          assert.ok(info, `Lesson 1 step ${step} is missing code line ${line} at ${view.width}px`);
+          assert.equal(info.fully, true, `Lesson 1 step ${step} line ${line} must be fully on screen at ${view.width}px: ${JSON.stringify({ caption: seen.caption, pane: seen.pane, line: info })}`);
+        }
+      }
+    }
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+    console.log("PASS [20/20] Lesson 1 read-the-code steps keep the referenced lines fully on screen at 390px and desktop");
+
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
-    console.log(`ALL 19 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+    console.log(`ALL 20 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
   } finally {
     await cdp.close();
     server.close();
