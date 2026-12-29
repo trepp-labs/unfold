@@ -351,6 +351,71 @@ async function run() {
     }
     console.log("PASS [1/19] All 6 built-in lessons load and advance cleanly");
 
+    // A learner's Run replaces the crash feedback, not the scripted lesson.
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    for (const width of [390, 1280]) {
+      await cdp.setViewport(width, 844, width === 390);
+      await cdp.navigate(`${baseUrl}/?lesson=1&step=3`);
+      const cart = await cdp.evaluate(`(async () => {
+        const run = document.querySelector(".uf-ed-run");
+        const out = document.querySelector(".uf-ed-out");
+        const box = document.querySelector(".CodeMirror");
+        const cm = box.CodeMirror;
+        const waitFor = async test => {
+          for (let i = 0; i < 500; i++) {
+            if (test()) return;
+            await new Promise(r => setTimeout(r, 20));
+          }
+          throw new Error("Timed out waiting for cart step or console: " + out.textContent);
+        };
+        const feedback = () => ({
+          warning: !!document.querySelector(".uf-callout-bad")?.getClientRects().length,
+          caption: document.getElementById("ufCaption").textContent,
+          result: out.lastElementChild?.textContent,
+        });
+        await waitFor(() => !run.disabled && out.querySelector(".uf-ed-l-err"));
+        const scripted = feedback();
+        cm.replaceRange("", {line: 2, ch: 21}, {line: 2, ch: 22});
+        // Reproduce tapping Run with the code above the fold on a narrow page.
+        if (innerWidth === 390) window.scrollBy(0, run.getBoundingClientRect().top - 24);
+        run.click();
+        await waitFor(() => out.querySelector(".uf-ed-l-val"));
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const fixed = feedback();
+        const codeVisible = box.getBoundingClientRect().top >= 0 && out.getBoundingClientRect().bottom <= innerHeight;
+        cm.undo();
+        run.click();
+        await waitFor(() => out.querySelector(".uf-ed-l-err"));
+        const failed = feedback();
+        cm.redo();
+        run.click();
+        await waitFor(() => out.querySelector(".uf-ed-l-val"));
+        document.getElementById("ufReplayStep").click();
+        await waitFor(() => out.querySelector(".uf-ed-l-err") && feedback().warning);
+        const replay = feedback();
+        const playing = window.Unfold.engine.state().playing;
+        const runDisabled = run.disabled;
+        const extraKeys = cm.getOption("extraKeys");
+        run.click();
+        extraKeys["Ctrl-Enter"](cm);
+        extraKeys["Cmd-Enter"](cm);
+        return {scripted, fixed, failed, replay, duringPlayback: feedback(), playing, runDisabled, codeVisible};
+      })()`);
+      assert.equal(cart.scripted.warning, true);
+      assert.match(cart.scripted.result, /TypeError.*price/);
+      assert.equal(cart.fixed.result, "→ 15");
+      assert.equal(cart.fixed.warning, false, `Learner's working cart still shows the warning at ${width}px`);
+      assert.equal(cart.fixed.caption, "Your code ran without errors.");
+      if (width === 390) assert.equal(cart.codeVisible, true, "Narrow Run must bring code and result into view together");
+      assert.deepEqual(cart.failed, cart.scripted, "Broken cart must show the error again");
+      assert.deepEqual(cart.replay, cart.scripted, "Replay must restore the scripted crash");
+      assert.equal(cart.playing, true, "Run must be tested while the crash beat is playing");
+      assert.equal(cart.runDisabled, true, "Run button must be disabled during playback");
+      assert.deepEqual(cart.duringPlayback, cart.replay, "Run button and shortcuts must leave the scripted feedback intact during playback");
+    }
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+    console.log("PASS Cart Run feedback, narrow code visibility, failure, Replay, and Run blocked during playback at 390px and 1280px");
+
     // 2. ?lesson=6&step=2 deep link + interactive cutaway pin
     await cdp.navigate(`${baseUrl}/?lesson=6&step=2`);
     const deepLinkCheck = await cdp.evaluate(`(async () => {
