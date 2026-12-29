@@ -1788,8 +1788,85 @@ async function run() {
     }
     console.log("PASS [19/19] Diff walkthrough: sample, 150-file hostile paste, keys, narration, offline export, scroll-reset, 1280px and 390px fit");
 
+    // 20. Lesson 1: whenever a caption tells the learner to read or look at code, the referenced
+    // line(s) must sit fully inside the visible code pane. Walk Start then Next through all 12 steps.
+    const lesson1ReadNeedles = (caption, code) => {
+      const needles = [];
+      if ((/\bread\b|\blook\b|\bfollow\b/i.test(caption) || /loop line|drop the equals|less than or equal|one character/i.test(caption)
+          || /TypeError/.test(caption)) && /for \(let i/.test(code)) {
+        needles.push("for (let i");
+      }
+      if (/\breduce\b/i.test(caption) && /items\.reduce/.test(code)) needles.push("items.reduce");
+      return needles;
+    };
+    const waitLesson1 = async (testExpr, label) => {
+      for (let i = 0; i < 500; i++) {
+        if (await cdp.evaluate(testExpr)) return;
+        await new Promise(r => setTimeout(r, 40));
+      }
+      throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(await cdp.evaluate(`window.Unfold.engine.state()`))}`);
+    };
+    const readLesson1Step = needle => `(() => {
+      const caption = document.getElementById("ufCaption").textContent;
+      const count = document.getElementById("ufCount").textContent;
+      const cm = document.querySelector(".CodeMirror").CodeMirror;
+      const code = cm.getValue();
+      const pane = document.querySelector(".uf-ed-code").getBoundingClientRect();
+      const scroller = document.querySelector(".CodeMirror-scroll").getBoundingClientRect();
+      const needle = ${JSON.stringify(needle)};
+      let line = -1;
+      if (needle) {
+        for (let i = 0; i < cm.lineCount(); i++) {
+          if (cm.getLine(i).includes(needle)) { line = i; break; }
+        }
+      }
+      let check = null;
+      if (needle) {
+        if (line < 0) check = { found: false, needle };
+        else {
+          const node = document.querySelectorAll(".CodeMirror-code > div")[line];
+          const box = (node.querySelector("pre") || node).getBoundingClientRect();
+          const top = Math.max(pane.top, scroller.top);
+          const bottom = Math.min(pane.bottom, scroller.bottom);
+          check = {
+            found: true, needle, line: line + 1, text: cm.getLine(line),
+            fully: box.top >= top - 0.5 && box.bottom <= bottom + 0.5,
+            paneOnScreen: pane.height > 0 && pane.bottom > 0 && pane.top < innerHeight,
+            boxTop: Math.round(box.top), boxBottom: Math.round(box.bottom),
+            paneTop: Math.round(top), paneBottom: Math.round(bottom),
+          };
+        }
+      }
+      return { caption, count, code, check };
+    })()`;
+    for (const view of [{ width: 390, height: 844, mobile: true }, { width: 1440, height: 900, mobile: false }]) {
+      await cdp.setViewport(view.width, view.height, view.mobile);
+      await cdp.navigate(`${baseUrl}/?lesson=1`);
+      await cdp.evaluate(`document.getElementById("ufBigPlay").click()`);
+      await waitLesson1(`(() => { const s = window.Unfold.engine.state(); return s.idx === 0 && s.settled; })()`, `lesson 1 step 1 at ${view.width}px`);
+      await cdp.evaluate(`window.Unfold.engine.pause()`);
+      await waitLesson1(`(() => { const s = window.Unfold.engine.state(); return !s.playing && s.settled; })()`, `pause after Start at ${view.width}px`);
+      for (let step = 1; step <= 12; step++) {
+        if (step > 1) {
+          await cdp.evaluate(`document.getElementById("ufNext").click()`);
+          await waitLesson1(`(() => { const s = window.Unfold.engine.state(); return s.idx === ${step - 1} && s.settled && !s.playing; })()`, `lesson 1 step ${step} at ${view.width}px`);
+        }
+        const preview = await cdp.evaluate(`({ caption: document.getElementById("ufCaption").textContent, code: document.querySelector(".CodeMirror").CodeMirror.getValue(), count: document.getElementById("ufCount").textContent })`);
+        assert.equal(preview.count, `${step} / 12`, `Lesson 1 walk at ${view.width}px landed on ${preview.count} instead of step ${step}`);
+        for (const needle of lesson1ReadNeedles(preview.caption, preview.code)) {
+          const item = await cdp.evaluate(readLesson1Step(needle));
+          const check = item.check;
+          assert.equal(check.found, true, `Lesson 1 step ${step} at ${view.width}px is missing referenced code ${needle}`);
+          assert.equal(check.paneOnScreen, true, `Lesson 1 step ${step} at ${view.width}px code pane is off screen`);
+          assert.equal(check.fully, true,
+            `Lesson 1 step ${step} at ${view.width}px clips referenced line ${check.line} (${JSON.stringify(check.text)}): line ${check.boxTop}-${check.boxBottom}, pane ${check.paneTop}-${check.paneBottom}. Caption: ${item.caption}`);
+        }
+      }
+    }
+    console.log("PASS [20/20] Lesson 1 keeps referenced code fully inside the pane at 390px and 1440px whenever a step asks to read it");
+
     assert.equal(errors.length, 0, `Console/page errors detected:\n${errors.join("\n")}`);
-    console.log(`ALL 19 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
+    console.log(`ALL 20 SMOKE CHECKS PASSED in ${Date.now() - started}ms (0 console/page errors)`);
   } finally {
     await cdp.close();
     server.close();
