@@ -220,6 +220,11 @@
       if (anim) { const a = anim; anim = null; a.stop(); }
       return animTok;
     }
+    /* After a lesson edit, keep the first changed line fully in the short pane.
+       Scrolling to the end of a multi-line insert can clip that line on a phone. */
+    function revealChange(from) {
+      cm.scrollIntoView({line: from.line, ch: 0}, 8);
+    }
 
     /* ---------- edit ---------- */
     async function applyEdit(e, ctx) {
@@ -235,7 +240,7 @@
       if (!util.moving(ctx)) {
         cm.operation(() => {
           cm.replaceRange(d.newMid, from, cm.posFromIndex(d.p + d.oldMid.length), LESSON);
-          cm.scrollIntoView(cm.posFromIndex(d.p + d.newMid.length), 60);
+          revealChange(from);
         });
         cm.clearHistory();
         return;
@@ -294,6 +299,7 @@
       }
 
       cm.operation(() => tint(from.line, cm.posFromIndex(d.p + d.newMid.length).line, ctx));
+      revealChange(from);
       await util.wait(T_HOLD, ctx);
       st.stop();
     }
