@@ -1103,6 +1103,16 @@ test("Cascade Batch A regressions: cleanMath escaped $, parseJsonWithRepair inne
     const continuation = U.studio.inspectInput(mixedClosingKey + suffix);
     assert.equal(continuation.ok, false, "Do not discard malformed bracket or brace after prose");
   }
+  for (const input of [escapedLessonJson, mixedClosingKey]) {
+    for (const framed of [input + "\n```", input + "\r\n  ```", "```json\n" + input + "\n```"]) {
+      const result = U.studio.inspectInput(framed);
+      assert.equal(result.ok, true, JSON.stringify(result.issues));
+      assert.equal(result.lesson.title, escapedTitle);
+    }
+    for (const suffix of [" ```", "\n````", "\n``` extra", "\n```\ntrue", "\n```\n```", "\n[", "\n]"]) {
+      assert.equal(U.studio.inspectInput(input + suffix).ok, false, "Reject ambiguous fence/JSON suffix: " + suffix);
+    }
+  }
   // Test the parser itself: a malformed continuation must not become a
   // schema error on a shorter, silently cropped object.
   const studioSource = fs.readFileSync(path.join(ROOT, "js/studio.js"), "utf8");

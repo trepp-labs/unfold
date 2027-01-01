@@ -270,7 +270,7 @@
     // A separate JSON value or continuation is not explanatory prose.
     // Containers at the boundary, quoted keys and adjacent quoted values
     // are ambiguous; keep the original input for syntax diagnostics.
-    if (/^[,:\[\]{}]/.test(text) || /[{}]/.test(text) ||
+    if (/^```/.test(text) || /^[,:\[\]{}]/.test(text) || /[{}]/.test(text) ||
         isScalarContinuation(text) ||
         /["“”][^"“”\r\n]*["“”]\s*:|["“”]\s*,\s*["“”]/.test(text)) return false;
 
@@ -320,8 +320,12 @@
       if (firstBrace > 0 || (lastBrace >= 0 && lastBrace < candidate.length - 1)) {
         // Trim only clear surrounding prose; do not discard JSON values
         // or incomplete/mismatched structural delimiters after the object.
-        const suffix = candidate.slice(lastBrace + 1).trimStart();
-        if (firstBrace >= 0 && lastBrace > firstBrace && isSurroundingProse(suffix)) {
+        const trailing = candidate.slice(lastBrace + 1);
+        const suffix = trailing.trimStart();
+        // A single closing Markdown fence on its own line is harmless
+        // framing, unlike inline/multiple fences or a JSON delimiter.
+        const loneClosingFence = /^[ \t\r]*\n[ \t]*```$/.test(trailing);
+        if (firstBrace >= 0 && lastBrace > firstBrace && (loneClosingFence || isSurroundingProse(suffix))) {
           candidate = candidate.slice(firstBrace, lastBrace + 1);
           repaired = true;
           warnings.push("Trimmed surrounding prose outside the JSON object.");
