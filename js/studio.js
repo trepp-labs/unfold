@@ -244,10 +244,23 @@
     return output;
   }
 
+  function hasUnbalancedProseQuotes(text) {
+    let closing = "", escaped = false;
+    for (const ch of text) {
+      if (closing) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === closing) closing = "";
+      } else if (ch === '"') closing = '"';
+      else if (ch === "“") closing = "”";
+      else if (ch === "”") return true;
+    }
+    return Boolean(closing);
+  }
+
   function parseJsonWithRepair(raw) {
     const warnings = [];
     let repaired = false;
-    let allowEnhancedSmartRepair = true;
     let candidate = raw.trim();
 
     const fenceMatch = /```(?:json|jsonc)?\s*\n([\s\S]*?)```/i.exec(candidate);
@@ -259,12 +272,14 @@
       const firstBrace = candidate.indexOf("{");
       const lastBrace = candidate.lastIndexOf("}");
       if (firstBrace > 0 || (lastBrace >= 0 && lastBrace < candidate.length - 1)) {
-        // A brace inside a malformed quoted value is not the end of an
-        // object. Never trim a trailing fragment that still looks like JSON.
+        // Trim only surrounding prose, not a JSON continuation. A leading
+        // delimiter or another quoted key/adjacent quoted value is structural;
+        // a colon or quoted phrase in normal commentary is not.
         const suffix = candidate.slice(lastBrace + 1).trimStart();
-        const structuralSuffix = /^,/.test(suffix) || /[\[\]{}:"“”]/.test(suffix);
-        if (firstBrace >= 0 && lastBrace > firstBrace) {
-          allowEnhancedSmartRepair = !structuralSuffix;
+        const structuralSuffix = /^[,:"“”]/.test(suffix) || /[\[\]{}]/.test(suffix) ||
+          /["“”][^"“”\r\n]*["“”]\s*:|["“”]\s*,\s*["“”]/.test(suffix) ||
+          hasUnbalancedProseQuotes(suffix);
+        if (firstBrace >= 0 && lastBrace > firstBrace && !structuralSuffix) {
           candidate = candidate.slice(firstBrace, lastBrace + 1);
           repaired = true;
           warnings.push("Trimmed surrounding prose outside the JSON object.");
@@ -276,7 +291,7 @@
       return { value: JSON.parse(candidate), repaired, warnings };
     } catch (firstErr) {
       let next = candidate;
-      const enhanced = allowEnhancedSmartRepair ? repairSmartQuoteDelimiters(next) : next;
+      const enhanced = repairSmartQuoteDelimiters(next);
       const smartQuoted = enhanced === next ? legacySmartQuoteDelimiters(next) : enhanced;
       if (smartQuoted !== next) {
         next = smartQuoted;

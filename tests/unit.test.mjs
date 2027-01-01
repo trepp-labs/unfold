@@ -1080,6 +1080,32 @@ test("Cascade Batch A regressions: cleanMath escaped $, parseJsonWithRepair inne
   const withProse = U.studio.inspectInput(surroundingProse);
   assert.equal(withProse.ok, true, JSON.stringify(withProse.issues));
   assert.equal(withProse.lesson.title, escapedTitle);
+  for (const suffix of ["Note: You can customize this lesson.", 'Note: Use "practice mode", then customize the lesson.']) {
+    const result = U.studio.inspectInput(mixedClosingKey + "\n" + suffix);
+    assert.equal(result.ok, true, JSON.stringify(result.issues));
+    assert.equal(result.lesson.title, escapedTitle);
+  }
+  for (const input of [cleanCurlyJson, mixedClosingKey]) {
+    const continuation = U.studio.inspectInput(input + ', "additional":2');
+    assert.equal(continuation.ok, false, "Do not drop a field after the completed object");
+    assert.equal(continuation.repaired, false);
+  }
+  for (const suffix of [" remainder [!", " remainder {!", ' remainder "', " remainder ”"]) {
+    const continuation = U.studio.inspectInput(mixedClosingKey + suffix);
+    assert.equal(continuation.ok, false, "Do not discard malformed bracket or brace after prose");
+  }
+  // Test the parser itself: a malformed continuation must not become a
+  // schema error on a shorter, silently cropped object.
+  const studioSource = fs.readFileSync(path.join(ROOT, "js/studio.js"), "utf8");
+  const parserContext = vm.createContext({});
+  vm.runInContext(studioSource.slice(studioSource.indexOf("  function stripTrailingCommas("),
+    studioSource.indexOf("  function summarizeLesson(")) + "\nglobalThis.parse = parseJsonWithRepair;", parserContext, {timeout: 1000});
+  for (const malformed of ['{"a":1}, "b":2', '{"a":1} "b":2',  ' {"a":1} [2]', ambiguousSuffix, '{"title”: "literal ”} remainder ”', '{"title”: "literal ”} remainder "']) {
+    parserContext.raw = malformed;
+    const result = vm.runInContext("parse(raw)", parserContext, {timeout: 1000});
+    assert.ok(result.error, "Reject the complete malformed JSON fragment: " + malformed);
+    assert.ok(!result.warnings.includes("Trimmed surrounding prose outside the JSON object."));
+  }
   const longMixed = cleanCurlyJson.replace('Second beat.', 'Long content '.repeat(20_000)).replace('"kind"', '"kind”');
   assert.equal(U.studio.inspectInput(longMixed).ok, true, "A large otherwise valid mixed-delimiter lesson still repairs");
   const simpleLesson = JSON.parse(U.studio.stripTrailingCommas(cleanCurlyJson).text.replace(/[“”]/g, ""));
