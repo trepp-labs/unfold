@@ -1104,7 +1104,7 @@ test("Cascade Batch A regressions: cleanMath escaped $, parseJsonWithRepair inne
     assert.equal(continuation.ok, false, "Do not discard malformed bracket or brace after prose");
   }
   for (const input of [escapedLessonJson, mixedClosingKey]) {
-    for (const framed of [input + "\n```", input + "\r\n  ```", "```json\n" + input + "\n```"]) {
+    for (const framed of [input + "\n```", input + "\r\n  ```", input + "\n\n  ```", "```json\n" + input + "\n```"]) {
       const result = U.studio.inspectInput(framed);
       assert.equal(result.ok, true, JSON.stringify(result.issues));
       assert.equal(result.lesson.title, escapedTitle);

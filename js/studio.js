@@ -324,7 +324,7 @@
         const suffix = trailing.trimStart();
         // A single closing Markdown fence on its own line is harmless
         // framing, unlike inline/multiple fences or a JSON delimiter.
-        const loneClosingFence = /^[ \t\r]*\n[ \t]*```$/.test(trailing);
+        const loneClosingFence = trailing.trim() === "```" && trailing.includes("\n");
         if (firstBrace >= 0 && lastBrace > firstBrace && (loneClosingFence || isSurroundingProse(suffix))) {
           candidate = candidate.slice(firstBrace, lastBrace + 1);
           repaired = true;
