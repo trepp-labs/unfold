@@ -270,8 +270,11 @@
     // A separate JSON value or continuation is not explanatory prose.
     // Containers at the boundary, quoted keys and adjacent quoted values
     // are ambiguous; keep the original input for syntax diagnostics.
+    // A numbered prose note may begin with an integer and comma, but must
+    // immediately continue with words rather than JSON tokens or a property.
+    const numberedProse = /^(?:0|[1-9]\d*),[ \t]+(?!(?:true|false|null)\b)\p{L}+[ \t]+\p{L}/u.test(text);
     if (/^```/.test(text) || /^[,:\[\]{}]/.test(text) || /[{}]/.test(text) ||
-        isScalarContinuation(text) ||
+        (isScalarContinuation(text) && !numberedProse) ||
         /["“”][^"“”\r\n]*["“”]\s*:|["“”]\s*,\s*["“”]/.test(text)) return false;
 
     let closing = "", escaped = false, brackets = 0, hasWords = false;

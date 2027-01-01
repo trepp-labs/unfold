@@ -1081,14 +1081,14 @@ test("Cascade Batch A regressions: cleanMath escaped $, parseJsonWithRepair inne
   assert.equal(withProse.ok, true, JSON.stringify(withProse.issues));
   assert.equal(withProse.lesson.title, escapedTitle);
   for (const suffix of ["Note: You can customize this lesson.", 'Note: Use "practice mode", then customize the lesson.',
-    "Tip: try [more] examples", '"Practice is useful." Try again.', "“Practice is useful.” Try again.", "true story"]) {
+    "Tip: try [more] examples", '"Practice is useful." Try again.', "“Practice is useful.” Try again.", "true story", "2, the notes follow", "2, The next topic is here."]) {
     for (const input of [escapedLessonJson, mixedClosingKey]) {
       const result = U.studio.inspectInput(input + "\n" + suffix);
       assert.equal(result.ok, true, JSON.stringify(result.issues));
       assert.equal(result.lesson.title, escapedTitle);
     }
   }
-  for (const suffix of ["true", "false", "null", "123", "-1.25e+3", "true, 1", "false, null", "123, true", "true false", '"foo" true', '[1,2]', '{"additional":2}', '"additional"', '“additional”', '"additional":2']) {
+  for (const suffix of ["true", "false", "null", "123", "-1.25e+3", "true, 1", "false, null", "123, true", "true false", "2, 3", "2, true", "2, false, null", "2, null", '2, "extra"', '2, "key": 3', "2, [3]", '2, {"a":1}', "2, the notes [!", '2, the notes "', "2, false report", "2, note: 3", '"foo" true', '[1,2]', '{"additional":2}', '"additional"', '“additional”', '"additional":2']) {
     for (const input of [escapedLessonJson, mixedClosingKey]) {
       const result = U.studio.inspectInput(input + "\n" + suffix);
       assert.equal(result.ok, false, "Never discard a standalone JSON value/fragment: " + suffix);
