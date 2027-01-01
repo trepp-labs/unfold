@@ -121,9 +121,133 @@
     return "Could not read that lesson JSON. Check for syntax issues or paste the full JSON object returned by Claude or ChatGPT.";
   }
 
+  function repairSmartQuoteDelimiters(input) {
+    if (!/[“”]/.test(input)) return input;
+
+    const whitespace = /[ \t\r\n]*/y;
+    const primitive = /(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
+    const stringPart = /[^"\\“”\u0000-\u001f]+|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})|[“”]/y;
+    const pending = [{ index: 0, closing: "", expect: "value", text: "" }];
+    const visited = new Set();
+    // Recovery is opportunistic, not a general JSON parser. Budget all
+    // speculative scanning and alternative construction, before allocating.
+    // Failure preserves the input for normal syntax diagnostics.
+    let budget = Math.min(24_000_000, Math.max(65_536, input.length * 16));
+    let alternativeBytes = 2_000_000;
+    const maxAlternatives = 256;
+    const charge = units => (budget -= units) >= 0;
+
+    while (pending.length) {
+      let { index, closing, expect, text } = pending.pop();
+      while (true) {
+        whitespace.lastIndex = index;
+        const space = whitespace.exec(input)[0];
+        if (!charge(space.length + 1)) return input;
+        text += space;
+        index = whitespace.lastIndex;
+        if (index === input.length) {
+          if (!closing && expect === "separator") return text;
+          break;
+        }
+
+        // The syntax of the remaining input depends only on this parser state.
+        if (!charge(closing.length + 1)) return input;
+        const state = `${index}:${closing}:${expect}`;
+        if (visited.has(state)) break;
+        if (visited.size >= 32_768) return input;
+        visited.add(state);
+
+        const ch = input[index];
+        const closer = closing[closing.length - 1];
+        if (ch === closer && (expect !== "value" || ch === "]")) {
+          closing = closing.slice(0, -1);
+          expect = "separator";
+        } else if (expect === "separator") {
+          if (ch !== "," || !closer) break;
+          expect = closer === "}" ? "key" : "value";
+        } else if (ch === '"' || ch === "“" || ch === "”") {
+          const endings = [];
+          stringPart.lastIndex = index + 1;
+          while (stringPart.lastIndex < input.length) {
+            const end = stringPart.lastIndex;
+            const quote = input[end];
+            if (quote === '"' || quote === "“" || quote === "”") {
+              whitespace.lastIndex = end + 1;
+              whitespace.exec(input);
+              if (!charge(whitespace.lastIndex - end)) return input;
+              const following = input[whitespace.lastIndex];
+              const key = expect === "key";
+              const validBoundary = key ? following === ":"
+                : closer ? following === "," || following === closer
+                  : following === undefined;
+              if (validBoundary) {
+                const nextIndex = key ? whitespace.lastIndex + 1 : end + 1;
+                if (pending.length + endings.length >= maxAlternatives ||
+                    (endings.length && (alternativeBytes -= 2 * (text.length + nextIndex - index + closing.length + 1)) < 0)) return input;
+                const choice = {
+                  index: nextIndex,
+                  closing,
+                  expect: key ? "value" : "separator",
+                  text: text + '"' + input.slice(index + 1, end) + '"' + input.slice(end + 1, nextIndex),
+                };
+                // Prefer a straight closing quote when the rest of the JSON also fits.
+                if (quote === '"') endings.unshift(choice);
+                else endings.push(choice);
+              }
+            }
+            if (!stringPart.exec(input)) break;
+            if (!charge(stringPart.lastIndex - end)) return input;
+          }
+          for (const ending of endings.reverse()) pending.push(ending);
+          break;
+        } else if (expect === "key") {
+          break;
+        } else if (ch === "{" || ch === "[") {
+          closing += ch === "{" ? "}" : "]";
+          expect = ch === "{" ? "key" : "value";
+        } else {
+          primitive.lastIndex = index;
+          const token = primitive.exec(input);
+          if (!token) break;
+          text += token[0];
+          index = primitive.lastIndex;
+          expect = "separator";
+          continue;
+        }
+        text += ch;
+        index++;
+      }
+    }
+    return input;
+  }
+
+  // Preserve the pre-existing linear repair for cases beyond the bounded
+  // enhanced search (notably long all-curly JSON). It never adds a new repair
+  // interpretation beyond what the previous product already supported.
+  function legacySmartQuoteDelimiters(input) {
+    let output = "", inString = false, escaped = false;
+    for (const ch of input) {
+      if (inString) {
+        output += ch;
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+      } else if (ch === '"') {
+        inString = true;
+        output += ch;
+      } else if (ch === "“" || ch === "”") {
+        output += '"';
+      } else {
+        output += ch;
+      }
+    }
+    return output;
+  }
+
   function parseJsonWithRepair(raw) {
     const warnings = [];
     let repaired = false;
+    let allowEnhancedSmartRepair = true;
     let candidate = raw.trim();
 
     const fenceMatch = /```(?:json|jsonc)?\s*\n([\s\S]*?)```/i.exec(candidate);
@@ -135,7 +259,12 @@
       const firstBrace = candidate.indexOf("{");
       const lastBrace = candidate.lastIndexOf("}");
       if (firstBrace > 0 || (lastBrace >= 0 && lastBrace < candidate.length - 1)) {
+        // A brace inside a malformed quoted value is not the end of an
+        // object. Never trim a trailing fragment that still looks like JSON.
+        const suffix = candidate.slice(lastBrace + 1).trimStart();
+        const structuralSuffix = /^,/.test(suffix) || /[\[\]{}:"“”]/.test(suffix);
         if (firstBrace >= 0 && lastBrace > firstBrace) {
+          allowEnhancedSmartRepair = !structuralSuffix;
           candidate = candidate.slice(firstBrace, lastBrace + 1);
           repaired = true;
           warnings.push("Trimmed surrounding prose outside the JSON object.");
@@ -147,24 +276,8 @@
       return { value: JSON.parse(candidate), repaired, warnings };
     } catch (firstErr) {
       let next = candidate;
-      let smartQuoted = "";
-      let inStr = false, escaped = false;
-      for (let i = 0; i < next.length; i++) {
-        const ch = next[i];
-        if (inStr) {
-          smartQuoted += ch;
-          if (escaped) escaped = false;
-          else if (ch === "\\") escaped = true;
-          else if (ch === '"') inStr = false;
-        } else if (ch === '"') {
-          inStr = true;
-          smartQuoted += ch;
-        } else if (ch === "\u201C" || ch === "\u201D") {
-          smartQuoted += '"';
-        } else {
-          smartQuoted += ch;
-        }
-      }
+      const enhanced = allowEnhancedSmartRepair ? repairSmartQuoteDelimiters(next) : next;
+      const smartQuoted = enhanced === next ? legacySmartQuoteDelimiters(next) : enhanced;
       if (smartQuoted !== next) {
         next = smartQuoted;
         repaired = true;

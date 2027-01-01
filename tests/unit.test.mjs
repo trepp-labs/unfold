@@ -1028,6 +1028,64 @@ test("Cascade Batch A regressions: cleanMath escaped $, parseJsonWithRepair inne
   assert.equal(repairedCurly.ok, true, `Expected trailing-comma JSON with inner curly quotes to repair cleanly: ${JSON.stringify(repairedCurly.issues)}`);
   assert.equal(repairedCurly.lesson.title, "Curly “Quotes” Inside");
 
+  const cleanCurlyJson = jsonWithCurlyInside.replace("  ],\n", "  ]\n");
+  const allCurlyJson = cleanCurlyJson.replace(/"([^"\\]*)"/g, "“$1”");
+  for (const [name, input] of [["clean", cleanCurlyJson], ["all-curly", allCurlyJson]]) {
+    const result = U.studio.inspectInput(input);
+    assert.equal(result.ok, true, `${name}: ${JSON.stringify(result.issues)}`);
+    assert.equal(result.lesson.title, "Curly “Quotes” Inside", name);
+  }
+
+  const originalTitleToken = '"Curly “Quotes” Inside"';
+  const escapedTitle = 'Curly “one”, then ”} and “: with "quotes" and a trailing \\';
+  const titleToken = JSON.stringify(escapedTitle);
+  const escapedLessonJson = cleanCurlyJson.replace(originalTitleToken, () => titleToken);
+  const mixedClosingKey = escapedLessonJson.replace('"kind"', '"kind”');
+  const mixedClosingValue = escapedLessonJson.replace(titleToken, () => `${titleToken.slice(0, -1)}”`);
+  const mixedCases = [
+    ["opening key", escapedLessonJson.replace('"kind"', '“kind"')],
+    ["closing key", mixedClosingKey],
+    ["opening value", escapedLessonJson.replace(titleToken, () => `“${titleToken.slice(1)}`)],
+    ["closing value", mixedClosingValue],
+    ["fenced mixed delimiters with trailing comma", [
+      "```jsonc",
+      mixedClosingValue.replace('"kind"', '"kind”').replace("  ]\n", "  ],\n"),
+      "```",
+    ].join("\n")],
+  ];
+  for (const [name, input] of mixedCases) {
+    const result = U.studio.inspectInput(input);
+    assert.equal(result.ok, true, `${name}: ${JSON.stringify(result.issues)}`);
+    assert.equal(result.lesson.title, escapedTitle, name);
+  }
+
+  assert.equal(U.studio.inspectInput(mixedClosingKey.slice(0, -1)).ok, false, "Reject a missing closing brace");
+  const unterminatedTitle = mixedClosingKey.slice(0, mixedClosingKey.indexOf(titleToken) + titleToken.length - 1);
+  assert.equal(U.studio.inspectInput(unterminatedTitle).ok, false, "Reject an unterminated string after a mixed delimiter");
+
+  // Speculative missing-quote recovery must not reinterpret malformed JSON
+  // as a shorter title-only object, or exhaust time/memory on repeated choices.
+  for (const fragment of ['”}, ', '”, ', '”, “next”: “again']) {
+    const malformed = '{"title”: "literal ' + fragment.repeat(1000) + '”,"beats": [!';
+    const rejected = U.studio.inspectInput(malformed);
+    assert.equal(rejected.ok, false, "Reject malformed repeated delimiters");
+    assert.equal(rejected.repaired, false, "Never turn a truncated object into a repaired title-only lesson");
+    assert.ok(!rejected.issues[0].startsWith('Missing "beats"'), "Preserve syntax failure, not schema failure");
+  }
+  const ambiguousSuffix = '{"title”: "literal ”} remainder ”,"beats": [!';
+  const rejectedSuffix = U.studio.inspectInput(ambiguousSuffix);
+  assert.equal(rejectedSuffix.repaired, false, "A prose-looking prefix cannot disguise a structural suffix");
+  assert.ok(!rejectedSuffix.issues[0].startsWith('Missing "beats"'), "Preserve syntax failure after ambiguous brace");
+  const surroundingProse = "Here is the lesson:\n" + mixedClosingKey + "\nEnjoy!";
+  const withProse = U.studio.inspectInput(surroundingProse);
+  assert.equal(withProse.ok, true, JSON.stringify(withProse.issues));
+  assert.equal(withProse.lesson.title, escapedTitle);
+  const longMixed = cleanCurlyJson.replace('Second beat.', 'Long content '.repeat(20_000)).replace('"kind"', '"kind”');
+  assert.equal(U.studio.inspectInput(longMixed).ok, true, "A large otherwise valid mixed-delimiter lesson still repairs");
+  const simpleLesson = JSON.parse(U.studio.stripTrailingCommas(cleanCurlyJson).text.replace(/[“”]/g, ""));
+  const longAllCurly = JSON.stringify({ ...simpleLesson, ...Object.fromEntries(Array.from({length: 1000}, (_, i) => ["extra" + i, "value"])) }).replace(/"/g, "“");
+  assert.equal(U.studio.inspectInput(longAllCurly).ok, true, "Previously accepted large all-curly JSON retains legacy repair");
+
   // UNF-ENG-4: standaloneHtml preserves previous edit filename and ignores modifier keys in keydown
   const html = U.share.standaloneHtml({
     title: "Code Continuity",
