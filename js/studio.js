@@ -244,18 +244,64 @@
     return output;
   }
 
-  function hasUnbalancedProseQuotes(text) {
-    let closing = "", escaped = false;
+  function isScalarContinuation(text) {
+    // A standalone scalar or a sequence of scalars is JSON, not commentary.
+    // A scalar followed by a comma is also an explicit JSON continuation.
+    // Sticky tokens advance monotonically, without backtracking over sequences.
+    const scalar = /(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
+    const whitespace = /\s*/y;
+    let index = 0;
+    while (index < text.length) {
+      scalar.lastIndex = index;
+      if (!scalar.exec(text)) return false;
+      index = scalar.lastIndex;
+      whitespace.lastIndex = index;
+      whitespace.exec(text);
+      const next = whitespace.lastIndex;
+      if (next === text.length || text[next] === ",") return true;
+      if (next === index) return false;
+      index = next;
+    }
+    return false;
+  }
+
+  function isSurroundingProse(text) {
+    if (!text) return true;
+    // A separate JSON value or continuation is not explanatory prose.
+    // Containers at the boundary, quoted keys and adjacent quoted values
+    // are ambiguous; keep the original input for syntax diagnostics.
+    if (/^[,:\[\]{}]/.test(text) || /[{}]/.test(text) ||
+        isScalarContinuation(text) ||
+        /["“”][^"“”\r\n]*["“”]\s*:|["“”]\s*,\s*["“”]/.test(text)) return false;
+
+    let closing = "", escaped = false, brackets = 0, hasWords = false;
+    let position = 0, leadingQuote = /^["“]/.test(text);
     for (const ch of text) {
+      position += ch.length;
       if (closing) {
         if (escaped) escaped = false;
         else if (ch === "\\") escaped = true;
-        else if (ch === closing) closing = "";
+        else if (ch === closing) {
+          closing = "";
+          if (leadingQuote && isScalarContinuation(text.slice(position).trimStart())) return false;
+          leadingQuote = false;
+        }
       } else if (ch === '"') closing = '"';
       else if (ch === "“") closing = "”";
-      else if (ch === "”") return true;
+      else if (ch === "”") return false;
+      else if (ch === "[") {
+        // Inline bracketed prose requires actual prose before the bracket.
+        if (!hasWords || ++brackets > 16) return false;
+      } else if (ch === "]") {
+        if (!brackets) return false;
+        brackets--;
+      } else if (!brackets && /\p{L}/u.test(ch)) {
+        hasWords = true;
+      }
     }
-    return Boolean(closing);
+    // A leading quoted phrase must be followed by real, unquoted prose;
+    // a standalone string (or incomplete quote/bracket) is not a note.
+    return !closing && !brackets && hasWords;
   }
 
   function parseJsonWithRepair(raw) {
@@ -272,14 +318,10 @@
       const firstBrace = candidate.indexOf("{");
       const lastBrace = candidate.lastIndexOf("}");
       if (firstBrace > 0 || (lastBrace >= 0 && lastBrace < candidate.length - 1)) {
-        // Trim only surrounding prose, not a JSON continuation. A leading
-        // delimiter or another quoted key/adjacent quoted value is structural;
-        // a colon or quoted phrase in normal commentary is not.
+        // Trim only clear surrounding prose; do not discard JSON values
+        // or incomplete/mismatched structural delimiters after the object.
         const suffix = candidate.slice(lastBrace + 1).trimStart();
-        const structuralSuffix = /^[,:"“”]/.test(suffix) || /[\[\]{}]/.test(suffix) ||
-          /["“”][^"“”\r\n]*["“”]\s*:|["“”]\s*,\s*["“”]/.test(suffix) ||
-          hasUnbalancedProseQuotes(suffix);
-        if (firstBrace >= 0 && lastBrace > firstBrace && !structuralSuffix) {
+        if (firstBrace >= 0 && lastBrace > firstBrace && isSurroundingProse(suffix)) {
           candidate = candidate.slice(firstBrace, lastBrace + 1);
           repaired = true;
           warnings.push("Trimmed surrounding prose outside the JSON object.");
